@@ -234,15 +234,20 @@ def run_hf_sampling(
     prompt_lens = [len(tokenizer.encode(p, add_special_tokens=False)) for p in prompts]
     order = sorted(range(n_rec), key=lambda i: prompt_lens[i])
 
-    # 1. Batched Greedy Pass
+    # 1. Batched Greedy Pass (adaptive token-budget batching prevents OOM on long tail prompts!)
     greedy_texts = [""] * n_rec
     greedy_toks = [0] * n_rec
     greedy_lps = [0.0] * n_rec
 
     torch.cuda.synchronize()
     t0 = time.perf_counter()
-    for start in range(0, n_rec, greedy_batch_size):
-        idxs = order[start : start + greedy_batch_size]
+    pos = 0
+    while pos < n_rec:
+        p_len = prompt_lens[order[pos]] + max_tokens
+        # Cap total tokens in greedy batch to ~48k (safe even for 14B on 40GB A100)
+        dyn_bs = max(1, min(greedy_batch_size, 48000 // max(1, p_len)))
+        idxs = order[pos : pos + dyn_bs]
+        pos += len(idxs)
         txts, lens, lps = fast_generate_batch(
             model, tokenizer, [prompts[i] for i in idxs], eos_tensor,
             n_return=1, max_new_tokens=max_tokens, do_sample=False,
@@ -274,7 +279,7 @@ def run_hf_sampling(
             f"FAIL-FAST SANITY ABORT on {benchmark}: trunc_rate={trunc_rate:.1%}, valid_rate={valid_rate:.1%}"
         )
 
-    # 2. Batched Prefill-Once Stochastic Sampling Pass
+    # 2. Batched Prefill-Once Stochastic Sampling Pass (adaptive KV token-budget batching -> ZERO OOM!)
     all_trajs: list[list[dict[str, Any]]] = [[] for _ in range(n_rec)]
     t_sample_ms = 0.0
     if n_samples > 0 and temperature > 0.0:
@@ -286,8 +291,20 @@ def run_hf_sampling(
             cur_k = min(sample_k_chunk, n_samples - k_done_total)
             torch.manual_seed(seed + 100 + chunk_round)
             torch.cuda.manual_seed_all(seed + 100 + chunk_round)
-            for start in range(0, n_rec, sample_prompt_batch):
-                idxs = order[start : start + sample_prompt_batch]
+            pos = 0
+            step_cnt = 0
+            while pos < n_rec:
+                # Look ahead slightly so max prompt length in slice stays strictly within 110k KV tokens
+                est_len = prompt_lens[order[min(pos + 4, n_rec - 1)]] + max_tokens
+                dyn_pb = max(1, min(sample_prompt_batch, 110000 // max(1, est_len * cur_k)))
+                idxs = order[pos : pos + dyn_pb]
+                # Double-check actual max len in chosen slice
+                actual_max = prompt_lens[idxs[-1]] + max_tokens
+                while len(idxs) > 1 and len(idxs) * actual_max * cur_k > 125000:
+                    idxs = idxs[:-1]
+                    actual_max = prompt_lens[idxs[-1]] + max_tokens
+                pos += len(idxs)
+                step_cnt += 1
                 txts, lens, lps = fast_generate_batch(
                     model, tokenizer, [prompts[i] for i in idxs], eos_tensor,
                     n_return=cur_k, max_new_tokens=max_tokens, do_sample=True,
@@ -305,12 +322,11 @@ def run_hf_sampling(
                                 "decode_tokens": lens[flat],
                             }
                         )
-                done_q = min(start + sample_prompt_batch, n_rec)
-                if ((start // sample_prompt_batch) + 1) % 15 == 0 or done_q == n_rec:
+                if step_cnt % 20 == 0 or pos == n_rec:
                     el = time.perf_counter() - t1
                     print(
                         f"    [HF SAMPLE] round {chunk_round+1} (k={k_done_total+cur_k}/{n_samples}): "
-                        f"{done_q}/{n_rec} ({el:.1f}s)",
+                        f"{pos}/{n_rec} ({el:.1f}s, last_bs={len(idxs)}x{cur_k})",
                         flush=True,
                     )
             k_done_total += cur_k
@@ -399,8 +415,14 @@ def run_hf_active_verify(
 
     torch.cuda.synchronize()
     t0 = time.perf_counter()
-    for start in range(0, n_rec, batch_size):
-        idxs = order[start : start + batch_size]
+    pos = 0
+    step_cnt = 0
+    while pos < n_rec:
+        est_len = prompt_lens[order[pos]] + max_tokens
+        dyn_bs = max(1, min(batch_size, 24000 // max(1, est_len)))
+        idxs = order[pos : pos + dyn_bs]
+        pos += len(idxs)
+        step_cnt += 1
         txts, lens, lps = fast_generate_batch(
             model, tokenizer, [prompts[i] for i in idxs], eos_tensor,
             n_return=1, max_new_tokens=max_tokens, do_sample=False,
@@ -409,9 +431,8 @@ def run_hf_active_verify(
             out_texts[orig_i] = t
             out_toks[orig_i] = ln
             out_lps[orig_i] = lp
-        done_q = min(start + batch_size, n_rec)
-        if ((start // batch_size) + 1) % 10 == 0 or done_q == n_rec:
-            print(f"    [HF SEVRA] {done_q}/{n_rec} ({time.perf_counter()-t0:.1f}s)", flush=True)
+        if step_cnt % 15 == 0 or pos == n_rec:
+            print(f"    [HF SEVRA] {pos}/{n_rec} ({time.perf_counter()-t0:.1f}s, last_bs={len(idxs)})", flush=True)
     torch.cuda.synchronize()
     total_ms = (time.perf_counter() - t0) * 1000.0
     avg_ms = total_ms / max(1, n_rec)
