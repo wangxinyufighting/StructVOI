@@ -246,6 +246,13 @@ class PrefixCachedAtomicVerifier:
                     attn_mask[bi, prefill_tok_count : prefill_tok_count + L] = 1
                     last_pos.append(L - 1)
 
+                pos_ids = (
+                    torch.arange(prefill_tok_count, prefill_tok_count + max_len, dtype=torch.long, device=self.device)
+                    .unsqueeze(0)
+                    .expand(bs, -1)
+                )
+                cache_pos = torch.arange(prefill_tok_count, prefill_tok_count + max_len, dtype=torch.long, device=self.device)
+
                 self._sync()
                 ts = time.perf_counter()
                 with torch.inference_mode():
@@ -253,6 +260,8 @@ class PrefixCachedAtomicVerifier:
                     out = self.model(
                         input_ids=input_ids,
                         attention_mask=attn_mask,
+                        position_ids=pos_ids,
+                        cache_position=cache_pos,
                         past_key_values=exp_kv,
                         use_cache=False,
                     )

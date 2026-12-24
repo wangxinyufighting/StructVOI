@@ -112,8 +112,10 @@ def decode_open_set_gfm(
         best_set, best_val = frozenset(), val0
 
     has_constraints = len(belief.incompat_edges) > 0
-    for k in range(max(1, lo_k), hi_k + 1):
-        w = belief.exact_gfm_weights(k)
+    k_range = list(range(max(1, lo_k), hi_k + 1))
+    w_map = belief.exact_gfm_weights_all_k(k_range) if k_range else {}
+    for k in k_range:
+        w = w_map[k]
         if not has_constraints:
             top_k = sorted_idx[:k]
             val = float(np.sum(w[top_k]))

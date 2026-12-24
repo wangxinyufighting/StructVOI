@@ -306,10 +306,15 @@ def evaluate_experiment(
         else:
             u_strong_cal.append(u_sevra_cal[-1])
 
-        # Record single-atom probe outcome for Direct-2Head-MLP baseline
+        # Record single-atom probe outcome for Direct-2Head-MLP baseline (matching calibration scale!)
+        init_p_cal_item = (
+            b0.all_marginals()
+            if is_closed
+            else np.clip((it["raw_p"] * k_base + 0.25) / (k_base + 1.0), 1e-4, 1.0 - 1e-4)
+        )
         for v, arow in enumerate(it["atom_rows"]):
             pv = b0.marginal(v)
-            lr = cal_bidir.predict_lr(pv, float(arow["z_bidir"]))
+            lr = cal_bidir.predict_lr(float(init_p_cal_item[v]), float(arow["z_bidir"]))
             b1 = b0.update(v, lr)
             a1_idx = decode_closed_set_map(b1)[0] if is_closed else decode_open_set_gfm(b1, k_min=min_size)[0]
             a1_items = [it["atom_keys"][i] for i in sorted(a1_idx)]
@@ -454,12 +459,18 @@ def evaluate_experiment(
             record("CW-Set-MBR", pred_mbr, False, 0, bp, 0.0, bd, bl)
             record("Calibrated-Base", a0_items, False, 0, bp, 0.0, bd, bl)
 
-            # Probe helper functions (using real logged GPU scores + exact logged costs)
-            def probe_bidir_lr(v: int, b: Any, _ar=arows) -> float:
-                return cal_bidir.predict_lr(b.marginal(v), float(_ar[v]["z_bidir"]))
+            # Probe helper functions (using exact same initial conditioning scale as calibration!)
+            init_p_for_cal = (
+                b0.all_marginals()
+                if is_closed
+                else np.clip((it["raw_p"] * k_base + 0.25) / (k_base + 1.0), 1e-4, 1.0 - 1e-4)
+            )
 
-            def probe_unidir_lr(v: int, b: Any, _ar=arows) -> float:
-                return cal_unidir.predict_lr(b.marginal(v), float(_ar[v]["z_unidir"]))
+            def probe_bidir_lr(v: int, _b: Any, _ar=arows, _ip=init_p_for_cal) -> float:
+                return cal_bidir.predict_lr(float(_ip[v]), float(_ar[v]["z_bidir"]))
+
+            def probe_unidir_lr(v: int, _b: Any, _ar=arows, _ip=init_p_for_cal) -> float:
+                return cal_unidir.predict_lr(float(_ip[v]), float(_ar[v]["z_unidir"]))
 
             def probe_naive_lr(v: int, _b: Any, _ar=arows) -> float:
                 return _naive_independent_lr(float(_ar[v]["z_bidir"]), naive_mu1, naive_mu0, naive_std)
