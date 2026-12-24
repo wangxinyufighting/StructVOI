@@ -5,7 +5,6 @@ from __future__ import annotations
 import itertools
 
 import numpy as np
-import pytest
 
 from structvoi.baselines.methods import max_entropy_atom_verifier, random_atom_verifier
 from structvoi.core.belief import ClosedSetBelief, OpenSetBelief

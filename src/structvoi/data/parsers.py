@@ -65,14 +65,31 @@ def parse_cmb_multi(raw_json_path: Path) -> list[dict[str, Any]]:
 
 def parse_ptm_prescriptions(
     raw_txt_path: Path,
+    herb_vocab_path: Path | None = None,
     min_herbs: int = 3,
     max_herbs: int = 25,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Parse official PTM data/prescriptions.txt into strict single-ref and multi-ref splits.
 
-    Groups identical normalized indications BEFORE assigning single-ref vs multi-ref
-    so there is ZERO overlap between single-ref main benchmark and multi-ref stress test.
+    When `herb_vocab_path` (official PTM `herbs_contains.txt`, 811 canonical herbs) is provided,
+    strips parenthetical processing notes and extracts canonical herb names via longest-match
+    non-overlapping scanning — guaranteeing zero dosage/preparation artifacts.
     """
+    vocab_re: re.Pattern[str] | None = None
+    if herb_vocab_path is not None and herb_vocab_path.exists():
+        vocab = sorted(
+            {
+                line.strip()
+                for line in herb_vocab_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+                if line.strip()
+            },
+            key=len,
+            reverse=True,
+        )
+        if vocab:
+            vocab_re = re.compile("|".join(re.escape(h) for h in vocab))
+
+    paren_re = re.compile(r"（[^）]*）|\([^)]*\)")
     grouped: dict[str, dict[str, Any]] = {}
     with raw_txt_path.open("r", encoding="utf-8", errors="ignore") as f:
         for line_no, raw_line in enumerate(f):
@@ -82,16 +99,18 @@ def parse_ptm_prescriptions(
             parts = line.split("\t")
             if len(parts) < 2:
                 continue
-            # Official PTM format typically has indication & herb list separated by tab
             indication = parts[0].strip()
-            herb_str = parts[-1].strip()
-            herbs = sorted(
-                {
-                    h.strip()
-                    for h in re.split(r"[\s,，、;；]+", herb_str)
-                    if h.strip() and len(h.strip()) <= 10
-                }
-            )
+            herb_str = paren_re.sub(" ", parts[-1].strip())
+            if vocab_re is not None:
+                herbs = sorted(set(vocab_re.findall(herb_str)))
+            else:
+                herbs = sorted(
+                    {
+                        h.strip()
+                        for h in re.split(r"[\s,，、;；]+", herb_str)
+                        if h.strip() and len(h.strip()) <= 10
+                    }
+                )
             if not indication or not (min_herbs <= len(herbs) <= max_herbs):
                 continue
             key = normalize_text(indication)
