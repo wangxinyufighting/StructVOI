@@ -173,11 +173,11 @@ def parse_generated_set(
 
     # qampari
     tail_clean = re.sub(r"[*`]", "", tail).strip().rstrip(".")
-    raw_items = re.split(r"[,;]+|\band\b", tail_clean)
+    raw_items = re.split(r"[,;\n]+", tail_clean)
     entities: list[str] = []
     seen_low: set[str] = set()
     for item in raw_items:
-        ent = item.strip().strip("\"'()[]").strip()
+        ent = re.sub(r"^and\s+", "", item.strip(), flags=re.IGNORECASE).strip("\"'()[]").strip()
         if 1 <= len(ent) <= 80 and ent.lower() not in ("none", "n/a", "unknown"):
             low = ent.lower()
             if low not in seen_low:

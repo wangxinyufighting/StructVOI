@@ -35,6 +35,7 @@ from structvoi.eval.blind_eval import (
     alias_cluster_set_f1,
     compute_three_way_decomposition,
     holm_bonferroni,
+    multi_ref_set_f1_and_jaccard,
     set_em,
     set_f1,
     summarize_paired_comparison,
@@ -63,6 +64,9 @@ def _score_prediction(benchmark: str, pred_items: list[str], gold_label: Any) ->
         return set_em(set(pred_items), set(gold_label))
     if benchmark == "qampari":
         return alias_cluster_set_f1(pred_items, gold_label)
+    if benchmark == "ptm_multi":
+        mean_f1, _, _ = multi_ref_set_f1_and_jaccard(set(pred_items), [set(r) for r in gold_label])
+        return mean_f1
     return set_f1(set(pred_items), set(gold_label))
 
 
@@ -73,6 +77,10 @@ def _atom_is_positive(benchmark: str, atom_key: str, gold_label: Any) -> int:
             if any(ak == a.strip().lower() for a in cluster):
                 return 1
         return 0
+    if benchmark == "ptm_multi":
+        # Positive if atom appears in at least half (or >=1 when 2 refs) of clinical references
+        hits = sum(1 for ref in gold_label if atom_key in set(ref))
+        return 1 if hits >= max(1, (len(gold_label) + 1) // 2) else 0
     return 1 if atom_key in set(gold_label) else 0
 
 
@@ -622,6 +630,15 @@ def evaluate_experiment(
         elif benchmark == "qampari":
             pos_atoms = [k for k in it["atom_keys"] if _atom_is_positive(benchmark, k, g) == 1]
             support_oracle_scores.append(alias_cluster_set_f1(pos_atoms, g))
+        elif benchmark == "ptm_multi":
+            # Best achievable mean-ref F1 within candidate support (oracle over subset of union of refs)
+            refs = [set(r) for r in g]
+            cand = set(it["atom_keys"])
+            best_u = max(
+                (multi_ref_set_f1_and_jaccard(cand & r, refs)[0] for r in refs),
+                default=0.0,
+            )
+            support_oracle_scores.append(best_u)
         else:
             pos_atoms = [k for k in it["atom_keys"] if k in set(g)]
             support_oracle_scores.append(set_f1(set(pos_atoms), set(g)))
@@ -665,6 +682,14 @@ def evaluate_experiment(
             "mean_decode_tok": round(cmp.mean_decode_tokens, 1),
             "mean_latency_ms": round(cmp.mean_latency_ms, 2),
         }
+        if benchmark == "ptm_multi":
+            mr_stats = [
+                multi_ref_set_f1_and_jaccard(set(p), [set(r) for r in g])
+                for p, g in zip(mdata["preds"], test_golds)
+            ]
+            results_table[nm]["best_ref_f1"] = round(float(np.mean([x[1] for x in mr_stats])), 5)
+            results_table[nm]["mean_ref_jaccard"] = round(float(np.mean([x[2] for x in mr_stats])), 5)
+            results_table[nm]["mean_pred_size"] = round(float(np.mean([len(p) for p in mdata["preds"]])), 3)
 
     # Holm-Bonferroni correction across family of active methods
     adj_p = holm_bonferroni(raw_pvals)

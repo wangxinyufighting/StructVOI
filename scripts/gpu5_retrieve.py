@@ -28,7 +28,10 @@ def encode_texts_bge(model_path: str, texts: list[str], batch_size: int = 64) ->
     from transformers import AutoModel, AutoTokenizer
 
     tok = AutoTokenizer.from_pretrained(model_path)
-    model = AutoModel.from_pretrained(model_path, torch_dtype=torch.bfloat16).cuda().eval()
+    try:
+        model = AutoModel.from_pretrained(model_path, dtype=torch.bfloat16).cuda().eval()
+    except TypeError:
+        model = AutoModel.from_pretrained(model_path, torch_dtype=torch.bfloat16).cuda().eval()
 
     embs = []
     with torch.inference_mode():
@@ -46,7 +49,7 @@ def encode_texts_bge(model_path: str, texts: list[str], batch_size: int = 64) ->
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--benchmark", choices=["cmb_multi", "ptm_single"], required=True)
-    parser.add_argument("--bge-path", default="/mnt/local2/wxy/models/bge-m3")
+    parser.add_argument("--bge-path", default="BAAI/bge-m3")
     parser.add_argument("--top-k", type=int, default=3)
     parser.add_argument("--max-eval", type=int, default=0, help="0 = all records")
     args = parser.parse_args()

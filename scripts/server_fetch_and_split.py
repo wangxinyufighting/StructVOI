@@ -47,6 +47,7 @@ def ingest_pristine_or_hub(
     expected_sha256: str | None,
     hf_repo: str | None = None,
     hf_filename: str | None = None,
+    url: str | None = None,
 ) -> dict[str, Any]:
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists() and dest.stat().st_size > 100:
@@ -64,16 +65,29 @@ def ingest_pristine_or_hub(
             print(f"[INGEST_VERIFIED] {cand} -> {dest} (sha256={actual[:16]}...)", flush=True)
             return {"source": f"verified_raw:{cand}", "path": str(dest), "bytes": dest.stat().st_size, "sha256": actual}
 
+    if url:
+        from structvoi.data.fetch import download_file
+
+        print(f"[URL] {url} -> {dest}", flush=True)
+        download_file(url, dest)
+        actual = sha256_file(dest)
+        if expected_sha256 is not None and actual != expected_sha256:
+            raise ValueError(f"SHA-256 mismatch for {url}: got {actual}, expected {expected_sha256}")
+        return {"source": f"url:{url}", "path": str(dest), "bytes": dest.stat().st_size, "sha256": actual}
+
     if hf_repo and hf_filename:
-        os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+        if os.environ.get("USE_HF_MIRROR") == "1":
+            os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
         from huggingface_hub import hf_hub_download
 
-        print(f"[HF_HUB] {hf_repo}/{hf_filename} via {os.environ['HF_ENDPOINT']}", flush=True)
+        print(f"[HF_HUB] {hf_repo}/{hf_filename} via {os.environ.get('HF_ENDPOINT', 'https://huggingface.co')}", flush=True)
         local_p = Path(
             hf_hub_download(repo_id=hf_repo, filename=hf_filename, repo_type="dataset")
         )
         shutil.copy2(local_p, dest)
         actual = sha256_file(dest)
+        if expected_sha256 is not None and actual != expected_sha256:
+            raise ValueError(f"SHA-256 mismatch for {hf_repo}/{hf_filename}: got {actual}, expected {expected_sha256}")
         return {"source": f"hf_hub:{hf_repo}/{hf_filename}", "path": str(dest), "bytes": dest.stat().st_size, "sha256": actual}
 
     raise FileNotFoundError(f"Could not ingest verified raw file for {dest}")
@@ -82,11 +96,12 @@ def ingest_pristine_or_hub(
 def ingest_multirc(raw_dir: Path) -> list[dict[str, Any]]:
     dest_dir = raw_dir / "multirc"
     dest_dir.mkdir(parents=True, exist_ok=True)
-    # Check local HF cache first (already cached on server!) or download via hf-mirror
+    # Check local HF cache first (already cached on server!) or download via HF Hub
     cache_root = Path.home() / ".cache" / "huggingface" / "hub" / "datasets--aps--super_glue"
     found = sorted(cache_root.rglob("*multirc*.parquet")) if cache_root.exists() else []
     if not found:
-        os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+        if os.environ.get("USE_HF_MIRROR") == "1":
+            os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
         from huggingface_hub import hf_hub_download, list_repo_files
 
         files = [f for f in list_repo_files("aps/super_glue", repo_type="dataset") if "multirc" in f and f.endswith(".parquet")]
@@ -157,11 +172,13 @@ def main() -> None:
         raw_dir / "ptm" / "prescriptions.txt",
         local_candidates=[Path("/mnt/local2/wxy/data/中医知识图谱/PTM-master/PTM-master/data/prescriptions.txt")],
         expected_sha256=OFFICIAL_SHA256["ptm_prescriptions"],
+        url="https://raw.githubusercontent.com/yao8839836/PTM/master/data/prescriptions.txt",
     )
     raw_manifest["ptm_herbs_vocab"] = ingest_pristine_or_hub(
         raw_dir / "ptm" / "herbs_contains.txt",
         local_candidates=[Path("/mnt/local2/wxy/data/中医知识图谱/PTM-master/PTM-master/data/herbs_contains.txt")],
         expected_sha256=None,
+        url="https://raw.githubusercontent.com/yao8839836/PTM/master/data/herbs_contains.txt",
     )
 
     # Inspect first 3 lines of PTM raw file for parser verification

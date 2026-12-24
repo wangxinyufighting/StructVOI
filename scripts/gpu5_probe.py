@@ -54,6 +54,8 @@ def main() -> None:
     parser.add_argument("--n-dev", type=int, default=300)
     parser.add_argument("--n-test", type=int, default=800)
     parser.add_argument("--max-open-atoms", type=int, default=25)
+    parser.add_argument("--suffix-batch-size", type=int, default=16)
+    parser.add_argument("--trust-remote-code", action="store_true")
     parser.add_argument("--evidence-json", type=Path, default=None)
     parser.add_argument("--include-retrieved-atoms", action="store_true")
     args = parser.parse_args()
@@ -81,16 +83,29 @@ def main() -> None:
         flush=True,
     )
 
-    tok = AutoTokenizer.from_pretrained(args.verifier_model_path)
-    model = (
-        AutoModelForCausalLM.from_pretrained(
-            args.verifier_model_path,
-            torch_dtype=torch.bfloat16,
-            attn_implementation="sdpa",
+    tok = AutoTokenizer.from_pretrained(args.verifier_model_path, trust_remote_code=args.trust_remote_code)
+    try:
+        model = (
+            AutoModelForCausalLM.from_pretrained(
+                args.verifier_model_path,
+                dtype=torch.bfloat16,
+                attn_implementation="sdpa",
+                trust_remote_code=args.trust_remote_code,
+            )
+            .cuda()
+            .eval()
         )
-        .cuda()
-        .eval()
-    )
+    except TypeError:
+        model = (
+            AutoModelForCausalLM.from_pretrained(
+                args.verifier_model_path,
+                torch_dtype=torch.bfloat16,
+                attn_implementation="sdpa",
+                trust_remote_code=args.trust_remote_code,
+            )
+            .cuda()
+            .eval()
+        )
     verifier = PrefixCachedAtomicVerifier(model, tok, device="cuda")
 
     task_type = TASK_TYPE_MAP[args.benchmark]
@@ -127,6 +142,7 @@ def main() -> None:
                 question=rec["question"],
                 atoms=atom_texts,
                 evidence=ev_text,
+                suffix_batch_size=args.suffix_batch_size,
             )
 
             atom_records = []

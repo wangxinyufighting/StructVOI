@@ -168,14 +168,20 @@ class PrefixCachedAtomicVerifier:
         return lp_yes, lp_no
 
     def _expand_dynamic_cache(self, base_kv: Any, batch_size: int) -> Any:
-        """Expand a batch=1 DynamicCache to `batch_size` along dim=0 for single-pass batched suffix scoring."""
+        """Expand a batch=1 DynamicCache to `batch_size` along dim=0 (supports transformers 4.x & 5.x)."""
         from transformers.cache_utils import DynamicCache
 
         new_cache = DynamicCache()
-        for layer_idx in range(len(base_kv.key_cache)):
-            k = base_kv.key_cache[layer_idx].expand(batch_size, -1, -1, -1).contiguous()
-            v = base_kv.value_cache[layer_idx].expand(batch_size, -1, -1, -1).contiguous()
-            new_cache.update(k, v, layer_idx)
+        if hasattr(base_kv, "layers") and len(base_kv.layers) > 0 and hasattr(base_kv.layers[0], "keys"):
+            for layer_idx, layer in enumerate(base_kv.layers):
+                k = layer.keys.expand(batch_size, -1, -1, -1).contiguous()
+                v = layer.values.expand(batch_size, -1, -1, -1).contiguous()
+                new_cache.update(k, v, layer_idx)
+        else:
+            for layer_idx in range(len(base_kv.key_cache)):
+                k = base_kv.key_cache[layer_idx].expand(batch_size, -1, -1, -1).contiguous()
+                v = base_kv.value_cache[layer_idx].expand(batch_size, -1, -1, -1).contiguous()
+                new_cache.update(k, v, layer_idx)
         return new_cache
 
     def probe_atoms_with_shared_prefix(
@@ -223,7 +229,10 @@ class PrefixCachedAtomicVerifier:
         if pad_id is None:
             pad_id = self.tokenizer.eos_token_id if self.tokenizer.eos_token_id is not None else 0
 
-        can_batch_kv = hasattr(base_kv, "key_cache") and hasattr(base_kv, "value_cache")
+        can_batch_kv = (
+            (hasattr(base_kv, "key_cache") and hasattr(base_kv, "value_cache"))
+            or (hasattr(base_kv, "layers") and len(base_kv.layers) > 0 and hasattr(base_kv.layers[0], "keys"))
+        )
         all_lp_yes: list[float] = []
         all_lp_no: list[float] = []
         all_lens: list[int] = [len(t) for t in suffix_token_lists]
