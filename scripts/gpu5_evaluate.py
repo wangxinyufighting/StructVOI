@@ -601,8 +601,7 @@ def evaluate_experiment(
 
         return methods
 
-    # Run inference on dev (sanity) & sealed_test (blind — no labels read yet!)
-    dev_preds = run_all_methods_on_split(dev_items, rng_seed=seed)
+    # Run inference on sealed_test (blind — no labels read yet!)
     test_preds = run_all_methods_on_split(test_items, rng_seed=seed + 1)
 
     # =========================================================================
