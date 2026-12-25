@@ -50,8 +50,9 @@ def plot_pareto_scaling(mapping: dict[str, dict[str, Any]], fig_dir: Path) -> Pa
         voi_x = [base_lat + (0.0 if n == "Calibrated-Base" else r[n]["mean_latency_ms"]) for n in voi_names]
         voi_y = [r[n]["score"] * 100.0 for n in voi_names]
         ax.plot(voi_x, voi_y, "D-", color="#dc2626", lw=2.5, ms=7.5, zorder=5, label="StructVOI (Ours)")
-        for lbl, vx, vy in zip(["Base", "Low", "Bal", "High"], voi_x, voi_y):
-            ax.annotate(lbl, (vx, vy), xytext=(5, 4), textcoords="offset points", fontsize=8.5, fontweight="bold", color="#991b1b")
+        for lbl, vx, vy, dy in zip(["Base", "Low", "Bal", "High"], voi_x, voi_y, [-11, -3, 5, 11]):
+            off_y = dy if (voi_x[-1] - voi_x[0]) < 15.0 else 4
+            ax.annotate(lbl, (vx, vy), xytext=(6, off_y), textcoords="offset points", fontsize=8.5, fontweight="bold", color="#991b1b")
 
         # Baselines (end-to-end latency = base_lat + extra_lat)
         pts = [
@@ -157,9 +158,24 @@ def plot_theorem32_phase(mapping: dict[str, dict[str, Any]], fig_dir: Path) -> P
     ax.scatter(sds, voi_d, s=110, marker="D", color="#dc2626", zorder=5, label="StructVOI Gain (dBase %)")
     ax.scatter(sds, sev_d, s=100, marker="X", color="#1d4ed8", zorder=4, label="SEVRA-Always Delta (dBase %)")
 
-    offsets = [(6, 5), (6, -12), (6, 4), (6, 5), (6, 5), (6, -12), (-30, 8), (6, 6), (-35, 8), (-60, 8)]
+    offsets = [
+        (7, 3),    # CMB 4B->14B
+        (7, -3),   # CMB 3B->4B
+        (7, 10),   # CMB 4B->GLM4-9B
+        (7, 2),    # MultiRC 3B->4B
+        (7, -1),   # MultiRC 4B->14B
+        (7, -12),  # MultiRC 4B->Phi4-14B
+        (-34, 10), # PTM T3+Exp
+        (6, 10),   # PTM T1
+        (-42, 10), # PTM-Multi 4B->14B
+        (-66, -15),# QAMPARI 4B->14B
+    ]
     for x0, y0, lb, off in zip(sds, voi_d, labs, offsets):
-        ax.annotate(lb, (x0, y0), xytext=off, textcoords="offset points", fontsize=8, color="#7f1d1d", fontweight="bold")
+        ax.annotate(
+            lb, (x0, y0), xytext=off, textcoords="offset points",
+            fontsize=8, color="#7f1d1d", fontweight="bold",
+            arrowprops={"arrowstyle": "-", "color": "#fca5a5", "lw": 0.7} if abs(off[1]) >= 10 else None,
+        )
 
     ax.set_xlim(-3, 95)
     ax.set_xlabel("Theorem 3.2 Support Deficit = 1 - u_support_oracle (%)")
