@@ -85,33 +85,82 @@ def _atom_is_positive(benchmark: str, atom_key: str, gold_label: Any) -> int:
     return 1 if atom_key in set(gold_label) else 0
 
 
+def _extract_polarities(arow: dict[str, Any]) -> tuple[float, float]:
+    """Return (s_inc, s_exc_neg) where both are positive when atom should be INCLUDED."""
+    s_inc = float(arow.get("z_unidir", float(arow.get("lp_inc_yes", 0.0)) - float(arow.get("lp_inc_no", 0.0))))
+    if "lp_exc_no" in arow and "lp_exc_yes" in arow:
+        s_exc_neg = float(arow["lp_exc_no"]) - float(arow["lp_exc_yes"])
+    else:
+        s_exc_neg = 2.0 * float(arow["z_bidir"]) - s_inc
+    return s_inc, s_exc_neg
+
+
 def _fit_closed_joint_prior(
     calib_items: list[dict[str, Any]], min_size: int
-) -> tuple[float, float, float, float]:
-    """Fit 4 joint prior scalars (gamma_set, gamma_marg, gamma_size, gamma_bias) on calib_train by exact NLL."""
-    def nll(params: np.ndarray) -> float:
-        g_set, g_marg, g_size, g_bias = (
-            float(params[0]), float(params[1]), float(params[2]), float(params[3])
-        )
-        losses = []
-        for it in calib_items:
-            m = len(it["atom_keys"])
-            lsets = _legal_sets(m, min_size)
-            b = ClosedSetBelief.from_trajectories(
-                it["atom_keys"], it["traj_sets"], lsets,
-                weights=it["traj_weights"],
-                gamma_set=g_set, gamma_marg=g_marg, gamma_size=g_size, gamma_bias=g_bias,
-                smooth=0.05,
-            )
-            gold_idx_set = frozenset(i for i, k in enumerate(it["atom_keys"]) if k in set(it["gold"]))
-            if gold_idx_set in lsets:
-                p_gold = float(b.probs[lsets.index(gold_idx_set)])
-                losses.append(-np.log(max(p_gold, 1e-9)))
-        reg = 0.01 * float(np.dot(params, params))
-        return float(np.mean(losses)) + reg if losses else 0.0
+) -> tuple[float, float, float, float, float, float, float]:
+    """Fit 5 confidence-calibrated multimodal prior scalars strictly on calib_train by exact NLL.
 
-    res = minimize(nll, x0=np.array([2.0, 1.0, 0.1, 0.0]), method="Nelder-Mead", options={"maxiter": 400})
-    return float(res.x[0]), float(res.x[1]), float(res.x[2]), float(res.x[3])
+    Returns (g_set, g_marg, g_size, g_bias, g_conf, conf_mu, conf_sd).
+    Uses log(f_s + 0.02) multimodal trajectory coupling + generative log-prob confidence
+    `u_x = -log(max(-mean_lp, 1e-4))` so unanimous 10/10 questions retain true confidence sharpness.
+    """
+    raw_confs = np.array([it["raw_conf"] for it in calib_items], dtype=np.float64)
+    conf_mu = float(np.mean(raw_confs)) if len(raw_confs) else 0.0
+    conf_sd = max(float(np.std(raw_confs)), 1e-3) if len(raw_confs) else 1.0
+
+    pre_rows = []
+    for it in calib_items:
+        m = len(it["atom_keys"])
+        lsets = _legal_sets(m, min_size)
+        gset = frozenset(i for i, k in enumerate(it["atom_keys"]) if k in set(it["gold"]))
+        if gset not in lsets:
+            continue
+        gidx = lsets.index(gset)
+        w = np.asarray(it["traj_weights"], dtype=np.float64)
+        w = w / w.sum() if w.sum() > 0 else np.ones(len(it["traj_sets"])) / max(1, len(it["traj_sets"]))
+        sf: dict[frozenset[int], float] = {}
+        marg = np.zeros(m, dtype=np.float64)
+        msz = 0.0
+        for tr, wi in zip(it["traj_sets"], w):
+            sf[tr] = sf.get(tr, 0.0) + float(wi)
+            msz += float(wi) * len(tr)
+            for v in tr:
+                if 0 <= v < m:
+                    marg[v] += float(wi)
+        mlog = _logit((marg + 0.05) / 1.10)
+        fs_vec = np.array([sf.get(s, 0.0) for s in lsets], dtype=np.float64)
+        logfs_vec = np.log(fs_vec + 0.02)
+        msum_vec = np.array([sum(float(mlog[v]) for v in s) for s in lsets], dtype=np.float64)
+        lens_vec = np.array([len(s) for s in lsets], dtype=np.float64)
+        spen_vec = -((lens_vec - msz) ** 2)
+        cz = float(np.clip((it["raw_conf"] - conf_mu) / conf_sd, -2.5, 2.5))
+        pre_rows.append((logfs_vec, fs_vec, msum_vec, spen_vec, lens_vec, cz, gidx))
+
+    if not pre_rows:
+        return 0.4, 0.5, 0.1, 0.0, 0.2, conf_mu, conf_sd
+
+    def nll(params: np.ndarray) -> float:
+        g_set, g_marg, g_size, g_bias, g_conf = [float(x) for x in params]
+        tot = 0.0
+        for logfs_v, fs_v, msum_v, spen_v, lens_v, cz, gidx in pre_rows:
+            sc = g_set * logfs_v + g_conf * cz * fs_v + g_marg * msum_v + g_size * spen_v + g_bias * lens_v
+            sc = sc - np.max(sc)
+            logp = sc[gidx] - float(np.log(np.sum(np.exp(sc))))
+            tot -= logp
+        reg = 0.005 * float(np.dot(params, params))
+        return tot / len(pre_rows) + reg
+
+    bounds = [(0.0, 5.0), (0.0, 5.0), (-2.0, 2.0), (-3.0, 3.0), (0.0, 3.0)]
+    res = minimize(nll, x0=np.array([0.4, 0.5, 0.1, 0.0, 0.3]), method="L-BFGS-B", bounds=bounds)
+    return (
+        float(res.x[0]),
+        float(res.x[1]),
+        float(res.x[2]),
+        float(res.x[3]),
+        float(res.x[4]),
+        conf_mu,
+        conf_sd,
+    )
 
 
 def _extract_query_features(trajs: list[frozenset[int]], logprobs: list[float], m: int) -> np.ndarray:
@@ -211,6 +260,9 @@ def evaluate_experiment(
             for tr in base_trajs
         ]
         traj_lps = [float(tr.get("mean_logprob", 0.0)) for tr in base_trajs]
+        mean_lp_q = float(np.mean(traj_lps)) if traj_lps else -0.5
+        # Smooth skew-free generative confidence: -log(max(-mean_lp, 1e-4))
+        raw_conf = float(-np.log(max(-mean_lp_q, 1e-4)))
         # Temperature-1 softmax weights for CISC-weighted belief
         lp_arr = np.asarray(traj_lps, dtype=np.float64)
         lp_arr -= np.max(lp_arr) if len(lp_arr) else 0.0
@@ -242,6 +294,7 @@ def evaluate_experiment(
             "traj_sets": traj_sets,
             "traj_lps": traj_lps,
             "traj_weights": traj_w.tolist(),
+            "raw_conf": raw_conf,
             "raw_p": raw_p,
             "retr_scores": retr_scores,
             "q_feat": _extract_query_features(traj_sets, traj_lps, m),
@@ -268,9 +321,11 @@ def evaluate_experiment(
     # PHASE 1: STRICT CALIBRATION ON `calib_train` ONLY (ZERO TEST ACCESS!)
     # =========================================================================
     if is_closed:
-        g_set, g_marg, g_size, g_bias = _fit_closed_joint_prior(calib_items, min_size=min_size)
+        g_set, g_marg, g_size, g_bias, g_conf, conf_mu, conf_sd = _fit_closed_joint_prior(
+            calib_items, min_size=min_size
+        )
     else:
-        g_set, g_marg, g_size, g_bias = 2.0, 1.0, 0.0, 0.0
+        g_set, g_marg, g_size, g_bias, g_conf, conf_mu, conf_sd = 2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0
 
     # Fit open-set retrieval-aware prior if Track III evidence is provided (strictly on calib_train!)
     use_open_retr_prior = (not is_closed) and bool(ev_map) and any(
@@ -301,34 +356,45 @@ def evaluate_experiment(
             return np.clip(sigmoid(logits), 1e-4, 1.0 - 1e-4)
         return raw_p_s
 
-    # Collect atom-level calibration triples (p_base, z_bidir, z_unidir, y_atom) on calib_train
-    p_cal, zb_cal, zu_cal, y_cal = [], [], [], []
+    # Collect atom-level calibration records on calib_train (both polarities for asymmetric calibration!)
+    p_cal, zb_cal, zu_cal, ze_cal, y_cal = [], [], [], [], []
     for it in calib_items:
         m = len(it["atom_keys"])
         if is_closed:
             lsets = _legal_sets(m, min_size)
+            cz = float(np.clip((it["raw_conf"] - conf_mu) / conf_sd, -2.5, 2.5))
             b0 = ClosedSetBelief.from_trajectories(
                 it["atom_keys"], it["traj_sets"], lsets,
                 weights=it["traj_weights"],
                 gamma_set=g_set, gamma_marg=g_marg, gamma_size=g_size, gamma_bias=g_bias,
+                gamma_conf=g_conf, conf_score=cz, use_log_set=True,
             )
             p_vec = b0.all_marginals()
         else:
             p_vec = open_base_p_vec(it)
 
         for v, arow in enumerate(it["atom_rows"]):
+            s_inc, s_exc_neg = _extract_polarities(arow)
             p_cal.append(float(p_vec[v]))
             zb_cal.append(float(arow["z_bidir"]))
-            zu_cal.append(float(arow["z_unidir"]))
+            zu_cal.append(s_inc)
+            ze_cal.append(s_exc_neg)
             y_cal.append(_atom_is_positive(benchmark, arow["atom_key"], it["gold"]))
 
-    # Fit orthogonalized offset residual calibrators (with exact Radon-Nikodym quadrature)
-    cal_bidir = ConditionalResidualCalibrator(l2_reg=0.01, n_bins=20).fit(p_cal, zb_cal, y_cal)
+    # Fit orthogonalized offset residual calibrators:
+    #   - cal_asym: calibrated asymmetric bilateral polarity (w_inc, w_exc >= 0) [PRIMARY]
+    #   - cal_sym:  fixed 50/50 symmetric bidirectional polarity [Ablation]
+    #   - cal_unidir: affirmative-only unidirectional polarity [Ablation]
+    cal_asym = ConditionalResidualCalibrator(l2_reg=0.01, n_bins=20).fit(
+        p_cal, zu_cal, y_cal, z_exc_neg=ze_cal
+    )
+    cal_sym = ConditionalResidualCalibrator(l2_reg=0.01, n_bins=20).fit(p_cal, zb_cal, y_cal)
     cal_unidir = ConditionalResidualCalibrator(l2_reg=0.01, n_bins=20).fit(p_cal, zu_cal, y_cal)
-    dist_bidir = cal_bidir.get_verifier_distribution(has_evidence=0)
+    dist_bidir = cal_asym.get_verifier_distribution(has_evidence=0)
+    dist_sym = cal_sym.get_verifier_distribution(has_evidence=0)
     dist_unidir = cal_unidir.get_verifier_distribution(has_evidence=0)
 
-    # Fit naive independent Gaussian stats (ablation showing why ignoring self-correlation hurts!)
+    # Fit naive independent Gaussian stats (external uncalibrated active baseline & ablation)
     zb_arr = np.asarray(zb_cal, dtype=np.float64)
     y_arr = np.asarray(y_cal, dtype=int)
     naive_mu1 = float(np.mean(zb_arr[y_arr == 1])) if np.any(y_arr == 1) else 0.0
@@ -339,13 +405,15 @@ def evaluate_experiment(
         m = len(it["atom_keys"])
         if is_closed:
             lsets = _legal_sets(m, min_size)
+            cz = float(np.clip((it["raw_conf"] - conf_mu) / conf_sd, -2.5, 2.5))
             return ClosedSetBelief.from_trajectories(
                 it["atom_keys"], it["traj_sets"], lsets,
                 weights=it["traj_weights"],
                 gamma_set=g_set, gamma_marg=g_marg, gamma_size=g_size, gamma_bias=g_bias,
+                gamma_conf=g_conf, conf_score=cz, use_log_set=True,
             )
         raw_p_s = open_base_p_vec(it)
-        cal_p = cal_bidir.predict_prior_prob(raw_p_s)
+        cal_p = cal_asym.predict_prior_prob(raw_p_s)
         return OpenSetBelief(it["atom_keys"], cal_p)
 
     # Fit Layer 3 baselines (SEVRA gate, Cheap-Check dual threshold) and Layer 2 Direct-2Head on calib_train
@@ -380,7 +448,8 @@ def evaluate_experiment(
         init_p_cal_item = b0.all_marginals() if is_closed else open_base_p_vec(it)
         for v, arow in enumerate(it["atom_rows"]):
             pv = b0.marginal(v)
-            lr = cal_bidir.predict_lr(float(init_p_cal_item[v]), float(arow["z_bidir"]))
+            s_inc, s_exc_neg = _extract_polarities(arow)
+            lr = cal_asym.predict_lr(float(init_p_cal_item[v]), s_inc, z_exc_neg=s_exc_neg)
             b1 = b0.update(v, lr)
             a1_idx = decode_closed_set_map(b1)[0] if is_closed else decode_open_set_gfm(b1, k_min=min_size)[0]
             a1_items = [it["atom_keys"][i] for i in sorted(a1_idx)]
@@ -446,11 +515,33 @@ def evaluate_experiment(
 
     pos_etas = [x for x in dev_stage1_vals if x > 1e-9]
     if pos_etas:
-        eta_high = float(np.quantile(pos_etas, 0.08))
         eta_bal = float(np.quantile(pos_etas, 0.45))
         eta_low = float(np.quantile(pos_etas, 0.75))
+        # Select HighAcc operating point (eta_high, risk_high) strictly on DEV to prune zero-gain confident queries
+        best_hi_obj = -float("inf")
+        eta_high, risk_high = float(np.quantile(pos_etas, 0.08)), 0.05
+        dev_b0s = [build_initial_belief(it) for it in dev_items]
+        dev_ips = [(b0.all_marginals() if is_closed else open_base_p_vec(it)) for it, b0 in zip(dev_items, dev_b0s)]
+        for q_cand, rl_cand in [(0.05, 0.05), (0.15, 0.10), (0.25, 0.15)]:
+            eh = float(np.quantile(pos_etas, q_cand))
+            ctmp = StructVOIController(risk_lambda=rl_cand, cost_eta=eh, max_steps=max_steps, k_min=min_size)
+            sc_list, tr_list = [], []
+            for it, b0, ip in zip(dev_items, dev_b0s, dev_ips):
+                ar = it["atom_rows"]
+                c_sf = _latency_cost_ratio(ar)
+                def _dev_lr(v: int, _b: Any, _ar=ar, _ip=ip) -> float:
+                    si, se = _extract_polarities(_ar[v])
+                    return cal_asym.predict_lr(float(_ip[v]), si, z_exc_neg=se)
+                res_d = ctmp.run(b0, _dev_lr, lambda v, b: dist_bidir, cost_prefill=1.0, cost_suffix=c_sf)
+                pred_d = [it["atom_keys"][i] for i in sorted(res_d.final_action)]
+                sc_list.append(_score_prediction(benchmark, pred_d, it["gold"]))
+                tr_list.append(1.0 if res_d.opened_prefix_cache else 0.0)
+            dev_obj = float(np.mean(sc_list)) - 0.008 * float(np.mean(tr_list))
+            if dev_obj > best_hi_obj:
+                best_hi_obj = dev_obj
+                eta_high, risk_high = eh, rl_cand
     else:
-        eta_high, eta_bal, eta_low = 1e-4, 0.005, 0.02
+        eta_high, risk_high, eta_bal, eta_low = 1e-4, 0.05, 0.005, 0.02
 
     def run_all_methods_on_split(items: list[dict[str, Any]], rng_seed: int) -> dict[str, dict[str, list[Any]]]:
         rng = np.random.default_rng(rng_seed)
@@ -466,6 +557,7 @@ def evaluate_experiment(
         all_names = [
             "Greedy", "SC@1", "SC@3", "SC@5", "SC@10", "SC@20",
             "CISC", "CW-Set-MBR", "Calibrated-Base",
+            "Ext-Random-NaiveBayes", "Ext-MaxEntropy-NaiveBayes", "Ext-MaxEntropy-NaiveBayes-HighB",
             "Random-Atom", "Max-Entropy-Atom", "Disagreement-Only",
             "Random-Atom-LatMatched", "Max-Entropy-LatMatched",
             "Max-Entropy-Atom-HighB", "Max-Entropy-LatMatched-HighB",
@@ -477,13 +569,14 @@ def evaluate_experiment(
             all_names += ["Cheap-Check-Strong", "Full-Strong-Solver"]
         all_names += [
             "StructVOI-HighAcc", "StructVOI-Balanced", "StructVOI-LowCost",
+            "Abl-SymPolarity-5050-HighAcc",
             "Abl-wo-PolarityDebias-HighAcc", "Abl-wo-ResidualCalib-Naive", "Abl-wo-GlobalBayes-1Edit",
             "Abl-wo-KVCacheAmort-Step1",
         ]
         for nm in all_names:
             init_m(nm)
 
-        ctrl_hi = StructVOIController(risk_lambda=0.05, cost_eta=eta_high, max_steps=max_steps, k_min=min_size)
+        ctrl_hi = StructVOIController(risk_lambda=risk_high, cost_eta=eta_high, max_steps=max_steps, k_min=min_size)
         ctrl_bal = StructVOIController(risk_lambda=0.15, cost_eta=eta_bal, max_steps=max_steps, k_min=min_size)
         ctrl_low = StructVOIController(risk_lambda=0.25, cost_eta=eta_low, max_steps=max_steps, k_min=min_size)
         ctrl_step1 = StructVOIController(risk_lambda=0.15, cost_eta=eta_bal, max_steps=1, k_min=min_size)
@@ -507,7 +600,8 @@ def evaluate_experiment(
             c_sf = _latency_cost_ratio(arows)
 
             def _p_lr(v: int, _b: Any, _ar=arows, _ip=ip) -> float:
-                return cal_bidir.predict_lr(float(_ip[v]), float(_ar[v]["z_bidir"]))
+                si, se = _extract_polarities(_ar[v])
+                return cal_asym.predict_lr(float(_ip[v]), si, z_exc_neg=se)
 
             r_hi = ctrl_hi.run(b0, _p_lr, lambda v, b: dist_bidir, cost_prefill=1.0, cost_suffix=c_sf)
             r_bal = ctrl_bal.run(b0, _p_lr, lambda v, b: dist_bidir, cost_prefill=1.0, cost_suffix=c_sf)
@@ -632,10 +726,15 @@ def evaluate_experiment(
             init_p_for_cal = item_init_p_cals[idx]
 
             def probe_bidir_lr(v: int, _b: Any, _ar=arows, _ip=init_p_for_cal) -> float:
-                return cal_bidir.predict_lr(float(_ip[v]), float(_ar[v]["z_bidir"]))
+                si, se = _extract_polarities(_ar[v])
+                return cal_asym.predict_lr(float(_ip[v]), si, z_exc_neg=se)
+
+            def probe_sym_lr(v: int, _b: Any, _ar=arows, _ip=init_p_for_cal) -> float:
+                return cal_sym.predict_lr(float(_ip[v]), float(_ar[v]["z_bidir"]))
 
             def probe_unidir_lr(v: int, _b: Any, _ar=arows, _ip=init_p_for_cal) -> float:
-                return cal_unidir.predict_lr(float(_ip[v]), float(_ar[v]["z_unidir"]))
+                si, _ = _extract_polarities(_ar[v])
+                return cal_unidir.predict_lr(float(_ip[v]), si)
 
             def probe_naive_lr(v: int, _b: Any, _ar=arows) -> float:
                 return _naive_independent_lr(float(_ar[v]["z_bidir"]), naive_mu1, naive_mu0, naive_std)
@@ -666,7 +765,20 @@ def evaluate_experiment(
                 epf, esf, edec, elat = atom_cost_ledger(res.queried_atoms)
                 record(nm, pred, res.opened_prefix_cache, len(res.queried_atoms), epf, esf, edec, elat)
 
-            # Fair Dataset-Level Global-Budget Layer 2 Baselines (Atom-Matched & Latency-Matched!)
+            # True External Atomic Active Baselines (standard Naive Independent Bayes without StructVOI's residual calibration!)
+            for nm, q_atoms in [
+                ("Ext-Random-NaiveBayes", fair_rand_lat_plan[idx]),
+                ("Ext-MaxEntropy-NaiveBayes", fair_ent_lat_bal_plan[idx]),
+                ("Ext-MaxEntropy-NaiveBayes-HighB", fair_ent_lat_hi_plan[idx]),
+            ]:
+                b_ext = b0.copy()
+                for v in q_atoms:
+                    b_ext = b_ext.update(v, probe_naive_lr(v, b_ext))
+                a_ext = decode_closed_set_map(b_ext)[0] if is_closed else decode_open_set_gfm(b_ext, k_min=min_size)[0]
+                epf, esf, edec, elat = atom_cost_ledger(q_atoms)
+                record(nm, [akeys[i] for i in sorted(a_ext)], len(q_atoms) > 0, len(q_atoms), epf, esf, edec, elat)
+
+            # Strong Internal Ablations: StructVOI's calibration + global Bayes decoder with non-EVOI atom selectors!
             for nm, q_atoms in [
                 ("Random-Atom", fair_rand_plan[idx]),
                 ("Max-Entropy-Atom", fair_ent_bal_plan[idx]),
@@ -717,7 +829,12 @@ def evaluate_experiment(
             else:
                 record("Direct-2Head-MLP", a0_items, False, 0, 0.0, 0.0, 0.0, 0.0)
 
-            # Ablation: w/o Bidirectional Polarity Debiasing (matched at HighAcc operating point)
+            # Ablation: Fixed 50/50 Symmetric Polarity vs Calibrated Asymmetric Polarity
+            res_sym = ctrl_hi.run(b0, probe_sym_lr, lambda v, b: dist_sym, cost_prefill=c_prefill, cost_suffix=c_suffix)
+            epf, esf, edec, elat = atom_cost_ledger(res_sym.queried_atoms)
+            record("Abl-SymPolarity-5050-HighAcc", [akeys[i] for i in sorted(res_sym.final_action)], res_sym.opened_prefix_cache, len(res_sym.queried_atoms), epf, esf, edec, elat)
+
+            # Ablation: w/o Bidirectional Polarity Debiasing (affirmative-only, matched at HighAcc operating point)
             res_uni = ctrl_hi.run(b0, probe_unidir_lr, lambda v, b: dist_unidir, cost_prefill=c_prefill, cost_suffix=c_suffix)
             epf, esf, edec, elat = atom_cost_ledger(res_uni.queried_atoms)
             record("Abl-wo-PolarityDebias-HighAcc", [akeys[i] for i in sorted(res_uni.final_action)], res_uni.opened_prefix_cache, len(res_uni.queried_atoms), epf, esf, edec, elat)
@@ -892,11 +1009,14 @@ def evaluate_experiment(
         "n_sealed_test": len(test_items),
         "sealed_test_ids_sha256_16": test_id_sha,
         "calibration_diagnostics": {
-            "closed_prior_gammas": [g_set, g_marg, g_size, g_bias],
+            "closed_prior_gammas": [g_set, g_marg, g_size, g_bias, g_conf],
             "open_retr_prior_w": [round(float(x), 5) for x in open_retr_prior_w] if use_open_retr_prior else None,
-            "cal_bidir_wz": round(cal_bidir.wz_, 5),
+            "cal_asym_weights": [round(x, 5) for x in cal_asym.bilateral_weights_] if cal_asym.bilateral_weights_ else None,
+            "cal_bidir_wz": round(cal_asym.wz_, 5),
+            "cal_sym_wz": round(cal_sym.wz_, 5),
             "cal_unidir_wz": round(cal_unidir.wz_, 5),
             "bidir_lr_range": [round(dist_bidir.lr_min, 4), round(dist_bidir.lr_max, 4)],
+            "highacc_dev_selected": {"eta_high": round(eta_high, 5), "risk_high": risk_high},
             "sevra_oof_threshold": round(sevra_gate.threshold_, 5),
             "cheap_active_tau_high": round(cheap_sevra.tau_high_, 5),
             "cheap_strong_tau_high": round(cheap_strong.tau_high_, 5),

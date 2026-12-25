@@ -415,3 +415,38 @@ def test_chat_atomic_prompts_preserve_full_context_and_bit_exact_split() -> None
         assert "<|im_start|>assistant\n" in inc_s
         assert "<|im_start|>assistant\n" in exc_s
         assert "选入" in inc_s and "排除" in exc_s
+
+
+def test_bilateral_asymmetric_polarity_calibration_learns_snr_weights() -> None:
+    """Verify bilateral calibrator upweights clean polarity, suppresses noisy polarity, and satisfies E_P0[lr]==1."""
+    rng = np.random.default_rng(2027)
+    n = 3000
+    p_base = rng.uniform(0.15, 0.85, size=n)
+    true_sig = rng.normal(0.0, 1.4, size=n)
+    y = rng.binomial(1, 1.0 / (1.0 + np.exp(-(np.log(p_base / (1.0 - p_base)) + true_sig))))
+    # Affirmative polarity is clean; negative polarity is mostly noise + constant bias
+    s_inc = true_sig + 0.5 * np.log(p_base / (1.0 - p_base)) + 1.8 + rng.normal(0.0, 0.3, size=n)
+    s_exc_neg = 0.15 * true_sig - 1.2 + rng.normal(0.0, 2.0, size=n)
+
+    cal = ConditionalResidualCalibrator(l2_reg=1e-2, n_bins=20).fit(p_base, s_inc, y, z_exc_neg=s_exc_neg)
+    w_inc, w_exc = cal.bilateral_weights_
+    assert w_inc > 4.0 * w_exc, f"Expected w_inc >> w_exc, got ({w_inc}, {w_exc})"
+    dist = cal.get_verifier_distribution()
+    assert abs(float(np.sum(dist.w0 * dist.lr)) - 1.0) < 1e-12
+    assert dist.lr_max > 8.0
+
+
+def test_confidence_multimodal_closed_belief_breaks_entropy_degeneracy() -> None:
+    """Verify log-set coupling + generative confidence separates unanimous high-conf vs low-conf priors."""
+    legal = _all_legal_multiselect_sets(4, min_size=2)
+    trajs = [frozenset({0, 1})] * 10
+    b_hi = ClosedSetBelief.from_trajectories(
+        ["A", "B", "C", "D"], trajs, legal,
+        gamma_set=0.5, gamma_marg=0.4, gamma_conf=0.8, conf_score=+1.5, use_log_set=True,
+    )
+    b_lo = ClosedSetBelief.from_trajectories(
+        ["A", "B", "C", "D"], trajs, legal,
+        gamma_set=0.5, gamma_marg=0.4, gamma_conf=0.8, conf_score=-1.5, use_log_set=True,
+    )
+    # Identical 10/10 unanimous trajectories MUST have strictly sharper MAP prob under high generative confidence
+    assert float(b_hi.probs.max()) > float(b_lo.probs.max()) + 0.25

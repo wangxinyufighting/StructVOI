@@ -149,7 +149,9 @@ class ConditionalResidualCalibrator:
 
         self.prior_params_: np.ndarray | None = None
         self.ortho_params_: np.ndarray | None = None
-        self.post_params_: np.ndarray | None = None  # [b0, w_z] or [b0, w_z, w_ev]
+        self.ortho_exc_params_: np.ndarray | None = None
+        self.post_params_: np.ndarray | None = None  # [b0, w_z, ...] or [b0, w_inc, w_exc, ...]
+        self.use_bilateral_: bool = False
         self.use_evidence_term_: bool = False
         self.global_dist_no_ev_: VerifierDistribution | None = None
         self.global_dist_with_ev_: VerifierDistribution | None = None
@@ -195,12 +197,17 @@ class ConditionalResidualCalibrator:
         assert self.ortho_params_ is not None
         return z - (self.ortho_params_[0] + self.ortho_params_[1] * lp)
 
+    def _orthogonalize_exc(self, lp: np.ndarray, z_exc_neg: np.ndarray) -> np.ndarray:
+        assert self.ortho_exc_params_ is not None
+        return z_exc_neg - (self.ortho_exc_params_[0] + self.ortho_exc_params_[1] * lp)
+
     def fit(
         self,
         p_base: Sequence[float] | np.ndarray,
         z_probe: Sequence[float] | np.ndarray,
         y_true: Sequence[int] | np.ndarray,
         has_evidence: Sequence[int] | np.ndarray | None = None,
+        z_exc_neg: Sequence[float] | np.ndarray | None = None,
     ) -> "ConditionalResidualCalibrator":
         p = np.asarray(p_base, dtype=np.float64)
         z = np.asarray(z_probe, dtype=np.float64)
@@ -218,15 +225,30 @@ class ConditionalResidualCalibrator:
         self.ortho_params_, *_ = np.linalg.lstsq(X_prior, z, rcond=None)
         z_perp = self._orthogonalize(lp, z)
 
+        has_ev_multi = has_evidence is not None and len(np.unique(has_evidence)) > 1
+        self.use_evidence_term_ = has_ev_multi
+
         # 3. Fit residual logistic parameters with FIXED prior offset
-        if has_evidence is not None and len(np.unique(has_evidence)) > 1:
-            ev = np.asarray(has_evidence, dtype=np.float64)
-            self.use_evidence_term_ = True
-            X_res = np.column_stack([np.ones_like(z_perp), z_perp, ev * z_perp])
-            nonneg = (1,) if self.enforce_nonneg_wz else ()
+        if z_exc_neg is not None:
+            ze = np.asarray(z_exc_neg, dtype=np.float64)
+            self.use_bilateral_ = True
+            self.ortho_exc_params_, *_ = np.linalg.lstsq(X_prior, ze, rcond=None)
+            ze_perp = self._orthogonalize_exc(lp, ze)
+            if has_ev_multi:
+                ev = np.asarray(has_evidence, dtype=np.float64)
+                X_res = np.column_stack([np.ones_like(z_perp), z_perp, ze_perp, ev * z_perp, ev * ze_perp])
+            else:
+                X_res = np.column_stack([np.ones_like(z_perp), z_perp, ze_perp])
+            nonneg: Sequence[int] = (1, 2) if self.enforce_nonneg_wz else ()
         else:
-            self.use_evidence_term_ = False
-            X_res = np.column_stack([np.ones_like(z_perp), z_perp])
+            self.use_bilateral_ = False
+            self.ortho_exc_params_ = None
+            ze = None
+            if has_ev_multi:
+                ev = np.asarray(has_evidence, dtype=np.float64)
+                X_res = np.column_stack([np.ones_like(z_perp), z_perp, ev * z_perp])
+            else:
+                X_res = np.column_stack([np.ones_like(z_perp), z_perp])
             nonneg = (1,) if self.enforce_nonneg_wz else ()
 
         self.post_params_ = self._fit_logistic(
@@ -239,22 +261,33 @@ class ConditionalResidualCalibrator:
             mask0 = ev < 0.5
             mask1 = ev >= 0.5
             self.global_dist_no_ev_ = self._build_empirical_dist(
-                p[mask0], z[mask0], y[mask0], np.zeros(mask0.sum())
+                p[mask0], z[mask0], y[mask0], np.zeros(mask0.sum()),
+                ze[mask0] if ze is not None else None,
             )
             self.global_dist_with_ev_ = self._build_empirical_dist(
-                p[mask1], z[mask1], y[mask1], np.ones(mask1.sum())
+                p[mask1], z[mask1], y[mask1], np.ones(mask1.sum()),
+                ze[mask1] if ze is not None else None,
             )
         else:
-            dist = self._build_empirical_dist(p, z, y, None)
+            dist = self._build_empirical_dist(p, z, y, None, ze)
             self.global_dist_no_ev_ = dist
             self.global_dist_with_ev_ = dist
         return self
 
     @property
     def wz_(self) -> float:
-        """Learned conditional residual probe slope w_z."""
+        """Learned conditional residual probe slope w_z (or sum w_inc + w_exc when bilateral)."""
         assert self.post_params_ is not None
+        if self.use_bilateral_:
+            return float(self.post_params_[1] + self.post_params_[2])
         return float(self.post_params_[1])
+
+    @property
+    def bilateral_weights_(self) -> tuple[float, float] | None:
+        """Return (w_inc, w_exc) when fitted in calibrated asymmetric bilateral polarity mode."""
+        if not self.use_bilateral_ or self.post_params_ is None:
+            return None
+        return float(self.post_params_[1]), float(self.post_params_[2])
 
     def predict_prior_prob(self, p_base: Sequence[float] | np.ndarray) -> np.ndarray:
         assert self.prior_params_ is not None, "Calibrator must be fitted first"
@@ -266,6 +299,7 @@ class ConditionalResidualCalibrator:
         p_base: Sequence[float] | np.ndarray | float,
         z_probe: Sequence[float] | np.ndarray | float,
         has_evidence: Sequence[int] | np.ndarray | int | None = None,
+        z_exc_neg: Sequence[float] | np.ndarray | float | None = None,
     ) -> np.ndarray:
         """Return exact orthogonalized conditional residual log-likelihood ratio."""
         assert self.prior_params_ is not None and self.post_params_ is not None
@@ -274,7 +308,30 @@ class ConditionalResidualCalibrator:
         lp = _logit(p_arr)
         z_perp = self._orthogonalize(lp, z_arr)
 
-        if self.use_evidence_term_:
+        if self.use_bilateral_:
+            assert z_exc_neg is not None, "Bilateral calibrator requires z_exc_neg"
+            ze_arr = np.atleast_1d(np.asarray(z_exc_neg, dtype=np.float64))
+            ze_perp = self._orthogonalize_exc(lp, ze_arr)
+            if self.use_evidence_term_:
+                ev = (
+                    np.zeros_like(z_arr)
+                    if has_evidence is None
+                    else np.atleast_1d(np.asarray(has_evidence, dtype=np.float64))
+                )
+                log_lr = (
+                    self.post_params_[0]
+                    + self.post_params_[1] * z_perp
+                    + self.post_params_[2] * ze_perp
+                    + self.post_params_[3] * ev * z_perp
+                    + self.post_params_[4] * ev * ze_perp
+                )
+            else:
+                log_lr = (
+                    self.post_params_[0]
+                    + self.post_params_[1] * z_perp
+                    + self.post_params_[2] * ze_perp
+                )
+        elif self.use_evidence_term_:
             ev = (
                 np.zeros_like(z_arr)
                 if has_evidence is None
@@ -294,8 +351,9 @@ class ConditionalResidualCalibrator:
         p_base: float,
         z_probe: float,
         has_evidence: int = 0,
+        z_exc_neg: float | None = None,
     ) -> float:
-        return float(np.exp(self.predict_log_lr(p_base, z_probe, has_evidence)[0]))
+        return float(np.exp(self.predict_log_lr(p_base, z_probe, has_evidence, z_exc_neg=z_exc_neg)[0]))
 
     def _build_empirical_dist(
         self,
@@ -303,14 +361,18 @@ class ConditionalResidualCalibrator:
         z: np.ndarray,
         y: np.ndarray,
         ev: np.ndarray | None,
+        ze: np.ndarray | None = None,
     ) -> VerifierDistribution:
         if len(y) == 0 or np.all(y == 0) or np.all(y == 1):
             return VerifierDistribution.uninformative()
 
-        log_lrs = self.predict_log_lr(p, z, ev)
-        wz_eff = abs(float(self.post_params_[1]))
-        if self.use_evidence_term_ and ev is not None and np.mean(ev) > 0.5:
-            wz_eff = abs(float(self.post_params_[1] + self.post_params_[2]))
+        log_lrs = self.predict_log_lr(p, z, ev, z_exc_neg=ze)
+        if self.use_bilateral_:
+            wz_eff = abs(float(self.post_params_[1])) + abs(float(self.post_params_[2]))
+        else:
+            wz_eff = abs(float(self.post_params_[1]))
+            if self.use_evidence_term_ and ev is not None and np.mean(ev) > 0.5:
+                wz_eff = abs(float(self.post_params_[1] + self.post_params_[2]))
         if wz_eff < 1e-3 or np.std(log_lrs) < 1e-4:
             return VerifierDistribution.uninformative()
 

@@ -271,6 +271,9 @@ class ClosedSetBelief:
         gamma_marg: float = 1.0,
         gamma_size: float = 0.0,
         gamma_bias: float = 0.0,
+        gamma_conf: float = 0.0,
+        conf_score: float = 0.0,
+        use_log_set: bool = False,
         target_size: float | None = None,
         smooth: float = 0.05,
     ) -> "ClosedSetBelief":
@@ -311,10 +314,12 @@ class ClosedSetBelief:
         scores = np.zeros(len(legal_sets), dtype=np.float64)
         for i, s in enumerate(legal_sets):
             f_s = set_freq.get(s, 0.0)
+            set_term = float(np.log(f_s + 0.02)) if use_log_set else f_s
             marg_sum = sum(float(marg_logits[v]) for v in s)
             size_pen = -((len(s) - ref_size) ** 2)
             scores[i] = (
-                gamma_set * f_s
+                gamma_set * set_term
+                + gamma_conf * conf_score * f_s
                 + gamma_marg * marg_sum
                 + gamma_size * size_pen
                 + gamma_bias * len(s)
