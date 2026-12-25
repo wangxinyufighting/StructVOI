@@ -41,7 +41,32 @@ def _render_chat_prompts(tokenizer: Any, msg_list: Sequence[list[dict[str, str]]
     return rendered
 
 
-def _load_hf_model_and_tokenizer(model_path: str, trust_remote_code: bool = False) -> tuple[Any, Any]:
+def _should_use_4bit(model_path: str, trust_remote_code: bool = False, mode: str = "auto") -> tuple[bool, float]:
+    """Return (use_4bit, est_bf16_gb) based on GPU VRAM so L4-24GB runs 14B/9B in NF4 & <=4B in BF16."""
+    import torch
+    from transformers import AutoConfig
+
+    cfg = AutoConfig.from_pretrained(model_path, trust_remote_code=trust_remote_code)
+    h = int(getattr(cfg, "hidden_size", 4096))
+    n_l = int(getattr(cfg, "num_hidden_layers", 32))
+    inter = int(getattr(cfg, "intermediate_size", 4 * h))
+    vocab = int(getattr(cfg, "vocab_size", 150000))
+    est_params = 2 * vocab * h + n_l * (4 * h * h + 3 * h * inter)
+    est_bf16_gb = est_params * 2.0 / 1e9
+
+    if mode == "4bit":
+        return True, est_bf16_gb
+    if mode == "bf16":
+        return False, est_bf16_gb
+    vram_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
+    if vram_gb >= 38.0:
+        return False, est_bf16_gb
+    return (est_bf16_gb > max(8.0, vram_gb - 10.0)), est_bf16_gb
+
+
+def _load_hf_model_and_tokenizer(
+    model_path: str, trust_remote_code: bool = False, quantize: str = "auto"
+) -> tuple[Any, Any, bool]:
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -50,22 +75,49 @@ def _load_hf_model_and_tokenizer(model_path: str, trust_remote_code: bool = Fals
     if tok.pad_token_id is None:
         tok.pad_token_id = tok.eos_token_id if tok.eos_token_id is not None else 0
 
-    try:
+    use_4bit, est_bf16_gb = _should_use_4bit(model_path, trust_remote_code=trust_remote_code, mode=quantize)
+    vram_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
+    if use_4bit:
+        from transformers import BitsAndBytesConfig
+
+        print(
+            f"  [LOAD] {model_path} -> 4-bit NF4 (BF16 compute) [est_bf16={est_bf16_gb:.1f}GB, gpu_vram={vram_gb:.1f}GB]",
+            flush=True,
+        )
+        bnb_cfg = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.bfloat16,
+            bnb_4bit_use_double_quant=True,
+        )
         model = AutoModelForCausalLM.from_pretrained(
             model_path,
-            dtype=torch.bfloat16,
+            quantization_config=bnb_cfg,
+            device_map={"": 0},
             attn_implementation="sdpa",
             trust_remote_code=trust_remote_code,
+        ).eval()
+    else:
+        print(
+            f"  [LOAD] {model_path} -> BF16 [est_bf16={est_bf16_gb:.1f}GB, gpu_vram={vram_gb:.1f}GB]",
+            flush=True,
         )
-    except TypeError:
-        model = AutoModelForCausalLM.from_pretrained(
-            model_path,
-            torch_dtype=torch.bfloat16,
-            attn_implementation="sdpa",
-            trust_remote_code=trust_remote_code,
-        )
-    model = model.cuda().eval()
-    return model, tok
+        try:
+            model = AutoModelForCausalLM.from_pretrained(
+                model_path,
+                dtype=torch.bfloat16,
+                attn_implementation="sdpa",
+                trust_remote_code=trust_remote_code,
+            )
+        except TypeError:
+            model = AutoModelForCausalLM.from_pretrained(
+                model_path,
+                torch_dtype=torch.bfloat16,
+                attn_implementation="sdpa",
+                trust_remote_code=trust_remote_code,
+            )
+        model = model.cuda().eval()
+    return model, tok, (est_bf16_gb > 16.0)
 
 
 def _get_eos_set(tokenizer: Any, model: Any) -> set[int]:
@@ -218,11 +270,11 @@ def run_hf_sampling(
     import torch
 
     out_jsonl.parent.mkdir(parents=True, exist_ok=True)
-    model, tokenizer = _load_hf_model_and_tokenizer(model_path, trust_remote_code=trust_remote_code)
-    n_params = sum(p.numel() for p in model.parameters())
-    is_large = n_params > 8_000_000_000
-    greedy_tok_budget = 16000 if is_large else 48000
-    sample_kv_budget = 45000 if is_large else 110000
+    model, tokenizer, is_large = _load_hf_model_and_tokenizer(model_path, trust_remote_code=trust_remote_code)
+    vram_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
+    vram_scale = 0.55 if vram_gb < 32.0 else 1.0
+    greedy_tok_budget = int((16000 if is_large else 48000) * vram_scale)
+    sample_kv_budget = int((45000 if is_large else 110000) * vram_scale)
     eos_set = _get_eos_set(tokenizer, model)
     eos_tensor = torch.tensor(sorted(eos_set), device="cuda", dtype=torch.long)
 
@@ -397,9 +449,10 @@ def run_hf_active_verify(
     import torch
 
     out_jsonl.parent.mkdir(parents=True, exist_ok=True)
-    model, tokenizer = _load_hf_model_and_tokenizer(model_path, trust_remote_code=trust_remote_code)
-    n_params = sum(p.numel() for p in model.parameters())
-    sevra_tok_budget = 12000 if n_params > 8_000_000_000 else 24000
+    model, tokenizer, is_large = _load_hf_model_and_tokenizer(model_path, trust_remote_code=trust_remote_code)
+    vram_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
+    vram_scale = 0.55 if vram_gb < 32.0 else 1.0
+    sevra_tok_budget = int((12000 if is_large else 24000) * vram_scale)
     eos_set = _get_eos_set(tokenizer, model)
     eos_tensor = torch.tensor(sorted(eos_set), device="cuda", dtype=torch.long)
 

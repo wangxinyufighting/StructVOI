@@ -67,7 +67,7 @@ def main() -> None:
     args = parser.parse_args()
 
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from structvoi.llm.hf_sampler import _load_hf_model_and_tokenizer
 
     recs = load_split_records(args.benchmark, args.n_calib, args.n_dev, args.n_test, test_offset=args.test_offset)
     sample_map = {
@@ -89,29 +89,9 @@ def main() -> None:
         flush=True,
     )
 
-    tok = AutoTokenizer.from_pretrained(args.verifier_model_path, trust_remote_code=args.trust_remote_code)
-    try:
-        model = (
-            AutoModelForCausalLM.from_pretrained(
-                args.verifier_model_path,
-                dtype=torch.bfloat16,
-                attn_implementation="sdpa",
-                trust_remote_code=args.trust_remote_code,
-            )
-            .cuda()
-            .eval()
-        )
-    except TypeError:
-        model = (
-            AutoModelForCausalLM.from_pretrained(
-                args.verifier_model_path,
-                torch_dtype=torch.bfloat16,
-                attn_implementation="sdpa",
-                trust_remote_code=args.trust_remote_code,
-            )
-            .cuda()
-            .eval()
-        )
+    model, tok, _ = _load_hf_model_and_tokenizer(
+        args.verifier_model_path, trust_remote_code=args.trust_remote_code, quantize="auto"
+    )
     verifier = PrefixCachedAtomicVerifier(model, tok, device="cuda")
 
     task_type = TASK_TYPE_MAP[args.benchmark]
