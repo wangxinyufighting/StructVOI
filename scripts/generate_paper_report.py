@@ -9,26 +9,26 @@ from typing import Any
 
 ORDERED_JOBS = [
     # Closed-Set EM: CMB-Multi (6 tracks)
-    ("cmb_multi/track1/qwen3_4b->qwen3_4b", "CMB-Multi | T1 (4B->4B)"),
-    ("cmb_multi/track2/qwen25_3b->qwen3_4b", "CMB-Multi | T2 (3B->4B)"),
-    ("cmb_multi/track2/qwen3_17b->qwen3_4b", "CMB-Multi | T2 (1.7B->4B)"),
-    ("cmb_track2_4b_to_14b_a100", "CMB-Multi | T2++ (4B->Qwen2.5-14B) [A100]"),
-    ("cmb_track2_4b_to_glm4_9b_a100", "CMB-Multi | T2++ Cross-Fam (4B->GLM-4-9B) [A100]"),
-    ("cmb_multi/track3/qwen3_4b->qwen3_4b", "CMB-Multi | T3 RAG (4B+bge-m3)"),
+    ("cmb_multi/track1/qwen3_4b->qwen3_4b", "CMB-Multi — T1 (4B->4B)"),
+    ("cmb_multi/track2/qwen25_3b->qwen3_4b", "CMB-Multi — T2 (3B->4B)"),
+    ("cmb_multi/track2/qwen3_17b->qwen3_4b", "CMB-Multi — T2 (1.7B->4B)"),
+    ("cmb_track2_4b_to_14b_a100", "CMB-Multi — T2++ (4B->Qwen2.5-14B) [A100]"),
+    ("cmb_track2_4b_to_glm4_9b_a100", "CMB-Multi — T2++ Cross-Fam (4B->GLM-4-9B) [A100]"),
+    ("cmb_multi/track3/qwen3_4b->qwen3_4b", "CMB-Multi — T3 RAG (4B+bge-m3)"),
     # Closed-Set EM: MultiRC (5 tracks)
-    ("multirc/track1/qwen3_4b->qwen3_4b", "MultiRC | T1 (4B->4B)"),
-    ("multirc/track2/qwen25_3b->qwen3_4b", "MultiRC | T2 (3B->4B)"),
-    ("multirc/track2/qwen3_17b->qwen3_4b", "MultiRC | T2 (1.7B->4B)"),
-    ("multirc_track2_4b_to_14b_a100", "MultiRC | T2++ (4B->Qwen2.5-14B) [A100]"),
-    ("multirc_track2_4b_to_phi4_14b_a100", "MultiRC | T2++ Cross-Fam (4B->Phi-4-14B) [A100]"),
+    ("multirc/track1/qwen3_4b->qwen3_4b", "MultiRC — T1 (4B->4B)"),
+    ("multirc/track2/qwen25_3b->qwen3_4b", "MultiRC — T2 (3B->4B)"),
+    ("multirc/track2/qwen3_17b->qwen3_4b", "MultiRC — T2 (1.7B->4B)"),
+    ("multirc_track2_4b_to_14b_a100", "MultiRC — T2++ (4B->Qwen2.5-14B) [A100]"),
+    ("multirc_track2_4b_to_phi4_14b_a100", "MultiRC — T2++ Cross-Fam (4B->Phi-4-14B) [A100]"),
     # Open-Set Set-F1: PTM-Single (4 tracks), PTM-Multi (1 track), QAMPARI (2 tracks)
-    ("ptm_track1_fixed", "PTM-Single | T1 Closed-Book (4B->4B)"),
-    ("ptm_track2_fixed", "PTM-Single | T2 Closed-Book (3B->4B)"),
-    ("ptm_track3_same_support_a100", "PTM-Single | T3 RAG Same-Supp (4B+bge-m3) [A100]"),
-    ("ptm_track3_expanded_a100", "PTM-Single | T3 RAG +ArchExp (4B+bge-m3) [A100]"),
-    ("ptm_multi_4b_to_14b_a100", "PTM-Multi | Multi-Ref (4B->Qwen2.5-14B) [A100]"),
-    ("qampari_track1_qwen3_4b_a100", "QAMPARI | T1 Closed-Book (4B->4B) [A100]"),
-    ("qampari_track2_4b_to_14b_a100", "QAMPARI | T2++ Closed-Book (4B->Qwen2.5-14B) [A100]"),
+    ("ptm_track1_fixed", "PTM-Single — T1 Closed-Book (4B->4B)"),
+    ("ptm_track2_fixed", "PTM-Single — T2 Closed-Book (3B->4B)"),
+    ("ptm_track3_same_support_a100", "PTM-Single — T3 RAG Same-Supp (4B+bge-m3) [A100]"),
+    ("ptm_track3_expanded_a100", "PTM-Single — T3 RAG +ArchExp (4B+bge-m3) [A100]"),
+    ("ptm_multi_4b_to_14b_a100", "PTM-Multi — Multi-Ref (4B->Qwen2.5-14B) [A100]"),
+    ("qampari_track1_qwen3_4b_a100", "QAMPARI — T1 Closed-Book (4B->4B) [A100]"),
+    ("qampari_track2_4b_to_14b_a100", "QAMPARI — T2++ Closed-Book (4B->Qwen2.5-14B) [A100]"),
 ]
 
 
