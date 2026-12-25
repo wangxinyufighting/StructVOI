@@ -219,6 +219,10 @@ def run_hf_sampling(
 
     out_jsonl.parent.mkdir(parents=True, exist_ok=True)
     model, tokenizer = _load_hf_model_and_tokenizer(model_path, trust_remote_code=trust_remote_code)
+    n_params = sum(p.numel() for p in model.parameters())
+    is_large = n_params > 8_000_000_000
+    greedy_tok_budget = 16000 if is_large else 48000
+    sample_kv_budget = 45000 if is_large else 110000
     eos_set = _get_eos_set(tokenizer, model)
     eos_tensor = torch.tensor(sorted(eos_set), device="cuda", dtype=torch.long)
 
@@ -244,9 +248,12 @@ def run_hf_sampling(
     pos = 0
     while pos < n_rec:
         p_len = prompt_lens[order[pos]] + max_tokens
-        # Cap total tokens in greedy batch to ~48k (safe even for 14B on 40GB A100)
-        dyn_bs = max(1, min(greedy_batch_size, 48000 // max(1, p_len)))
+        dyn_bs = max(1, min(greedy_batch_size, greedy_tok_budget // max(1, p_len)))
         idxs = order[pos : pos + dyn_bs]
+        actual_max = prompt_lens[idxs[-1]] + max_tokens
+        while len(idxs) > 1 and len(idxs) * actual_max > greedy_tok_budget:
+            idxs = idxs[:-1]
+            actual_max = prompt_lens[idxs[-1]] + max_tokens
         pos += len(idxs)
         txts, lens, lps = fast_generate_batch(
             model, tokenizer, [prompts[i] for i in idxs], eos_tensor,
@@ -296,11 +303,10 @@ def run_hf_sampling(
             while pos < n_rec:
                 # Look ahead slightly so max prompt length in slice stays strictly within 110k KV tokens
                 est_len = prompt_lens[order[min(pos + 4, n_rec - 1)]] + max_tokens
-                dyn_pb = max(1, min(sample_prompt_batch, 110000 // max(1, est_len * cur_k)))
+                dyn_pb = max(1, min(sample_prompt_batch, sample_kv_budget // max(1, est_len * cur_k)))
                 idxs = order[pos : pos + dyn_pb]
-                # Double-check actual max len in chosen slice
                 actual_max = prompt_lens[idxs[-1]] + max_tokens
-                while len(idxs) > 1 and len(idxs) * actual_max * cur_k > 125000:
+                while len(idxs) > 1 and len(idxs) * actual_max * cur_k > int(sample_kv_budget * 1.15):
                     idxs = idxs[:-1]
                     actual_max = prompt_lens[idxs[-1]] + max_tokens
                 pos += len(idxs)
@@ -392,6 +398,8 @@ def run_hf_active_verify(
 
     out_jsonl.parent.mkdir(parents=True, exist_ok=True)
     model, tokenizer = _load_hf_model_and_tokenizer(model_path, trust_remote_code=trust_remote_code)
+    n_params = sum(p.numel() for p in model.parameters())
+    sevra_tok_budget = 12000 if n_params > 8_000_000_000 else 24000
     eos_set = _get_eos_set(tokenizer, model)
     eos_tensor = torch.tensor(sorted(eos_set), device="cuda", dtype=torch.long)
 
@@ -419,8 +427,12 @@ def run_hf_active_verify(
     step_cnt = 0
     while pos < n_rec:
         est_len = prompt_lens[order[pos]] + max_tokens
-        dyn_bs = max(1, min(batch_size, 24000 // max(1, est_len)))
+        dyn_bs = max(1, min(batch_size, sevra_tok_budget // max(1, est_len)))
         idxs = order[pos : pos + dyn_bs]
+        actual_max = prompt_lens[idxs[-1]] + max_tokens
+        while len(idxs) > 1 and len(idxs) * actual_max > sevra_tok_budget:
+            idxs = idxs[:-1]
+            actual_max = prompt_lens[idxs[-1]] + max_tokens
         pos += len(idxs)
         step_cnt += 1
         txts, lens, lps = fast_generate_batch(
