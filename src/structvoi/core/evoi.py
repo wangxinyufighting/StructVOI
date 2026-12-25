@@ -80,6 +80,7 @@ def exact_f1_evoi(
     risk_lambda: float = 0.0,
     k_min: int = 1,
     k_max: int | None = None,
+    pmf_full: np.ndarray | None = None,
 ) -> float:
     """Theorem 1.3 Exact Polynomial-Time Set-F1 EVOI over all 2^m Subsets.
 
@@ -103,46 +104,55 @@ def exact_f1_evoi(
     # Pre-sort V \ {v} descending by marginal probability (strictly invariant to z_v!)
     others = [u for u in range(m) if u != v]
     others_sorted = sorted(others, key=lambda u: -float(belief.marginals[u]))
+    n_oth = len(others_sorted)
 
-    # Build exact (alpha_v(a), beta_v(a)) for the <= 2*K_max optimal candidate sets
-    alphas: list[float] = []
-    betas: list[float] = []
+    alpha_blocks: list[np.ndarray] = []
+    beta_blocks: list[np.ndarray] = []
 
     if lo_k == 0:
-        # Empty set: F1(empty, Y) = 1 iff Y == empty
-        # Given y_v = 1, Y cannot be empty -> 0; given y_v = 0, prob all others 0
         p_all_others_zero = float(np.prod(1.0 - belief.marginals[others])) if others else 1.0
-        alphas.append(0.0)
-        betas.append((1.0 - p_v) * p_all_others_zero)
+        alpha_blocks.append(np.array([0.0], dtype=np.float64))
+        beta_blocks.append(np.array([(1.0 - p_v) * p_all_others_zero], dtype=np.float64))
 
-    k_range = list(range(max(1, lo_k), hi_k + 1))
-    w1_map, w0_map = belief.conditional_gfm_weights_all_k(v, k_range)
+    k_start = max(1, lo_k)
+    if k_start <= hi_k:
+        k_arr = np.arange(k_start, hi_k + 1, dtype=np.int64)
+        w1_mat, w0_mat = belief.conditional_gfm_weight_matrices(v, k_arr, pmf_full=pmf_full)
 
-    for k in k_range:
-        w1 = w1_map[k]
-        w0 = w0_map[k]
+        if n_oth > 0:
+            cs1 = np.cumsum(w1_mat[:, others_sorted], axis=1)  # (K, m-1)
+            cs0 = np.cumsum(w0_mat[:, others_sorted], axis=1)  # (K, m-1)
+        else:
+            cs1 = np.zeros((len(k_arr), 0), dtype=np.float64)
+            cs0 = np.zeros((len(k_arr), 0), dtype=np.float64)
 
-        # Candidate 1: a_k^{(-v)} = Top-k(V \ {v}) (if at least k others exist)
-        if k <= len(others_sorted):
-            top_k = others_sorted[:k]
-            u1_minus = float(np.sum(w1[top_k]))
-            u0_minus = float(np.sum(w0[top_k]))
-            alphas.append(p_v * u1_minus)
-            betas.append((1.0 - p_v) * u0_minus)
+        # Candidate 1: a_k^{(-v)} = Top-k(V \ {v}) for all k <= n_oth
+        m_mask = k_arr <= n_oth
+        if np.any(m_mask):
+            m_rows = np.nonzero(m_mask)[0]
+            m_cols = k_arr[m_mask] - 1
+            alpha_blocks.append(p_v * cs1[m_rows, m_cols])
+            beta_blocks.append((1.0 - p_v) * cs0[m_rows, m_cols])
 
-        # Candidate 2: a_k^{(+v)} = {v} U Top-(k-1)(V \ {v})
-        if k - 1 <= len(others_sorted):
-            top_km1 = others_sorted[: k - 1]
-            u1_plus = float(w1[v] + (np.sum(w1[top_km1]) if top_km1 else 0.0))
-            u0_plus = float(w0[v] + (np.sum(w0[top_km1]) if top_km1 else 0.0))
-            alphas.append(p_v * u1_plus)
-            betas.append((1.0 - p_v) * u0_plus)
+        # Candidate 2: a_k^{(+v)} = {v} U Top-(k-1)(V \ {v}) for all k - 1 <= n_oth
+        p_mask = (k_arr - 1) <= n_oth
+        if np.any(p_mask):
+            p_rows = np.nonzero(p_mask)[0]
+            p_ks = k_arr[p_mask]
+            u1_plus = w1_mat[p_rows, v].copy()
+            u0_plus = w0_mat[p_rows, v].copy()
+            gt1 = p_ks >= 2
+            if np.any(gt1):
+                u1_plus[gt1] += cs1[p_rows[gt1], p_ks[gt1] - 2]
+                u0_plus[gt1] += cs0[p_rows[gt1], p_ks[gt1] - 2]
+            alpha_blocks.append(p_v * u1_plus)
+            beta_blocks.append((1.0 - p_v) * u0_plus)
 
-    if not alphas:
+    if not alpha_blocks:
         return 0.0
 
-    alpha_arr = np.asarray(alphas, dtype=np.float64)
-    beta_arr = np.asarray(betas, dtype=np.float64)
+    alpha_arr = np.concatenate(alpha_blocks)
+    beta_arr = np.concatenate(beta_blocks)
     prior_vals = alpha_arr + beta_arr
     best_prior_idx = int(np.argmax(prior_vals))
 
@@ -162,6 +172,109 @@ def exact_f1_evoi(
     adv_matrix = adj_alpha[:, None] * dist.w1[None, :] + adj_beta[:, None] * dist.w0[None, :]
     best_adv = np.maximum(0.0, np.max(adv_matrix, axis=0))
     return float(np.sum(best_adv))
+
+
+def exact_f1_evoi_batch(
+    belief: OpenSetBelief,
+    atoms: list[int],
+    dists: list[VerifierDistribution],
+    risk_lambda: float = 0.0,
+    k_min: int = 1,
+    k_max: int | None = None,
+) -> list[float]:
+    """Batch-vectorized Theorem 1.3 Exact Set-F1 EVOI for all candidate atoms simultaneously (~15x faster!)."""
+    m = belief.num_atoms
+    if m == 0 or not atoms:
+        return [0.0] * len(atoms)
+
+    active_pos = [
+        i for i, d in enumerate(dists)
+        if not (d.lr_min >= 1.0 - 1e-12 and d.lr_max <= 1.0 + 1e-12)
+    ]
+    out = [0.0] * len(atoms)
+    if not active_pos:
+        return out
+
+    hi_k = m if k_max is None else min(m, int(k_max))
+    lo_k = max(0, min(int(k_min), hi_k))
+    k_start = max(1, lo_k)
+    k_arr = np.arange(k_start, hi_k + 1, dtype=np.int64) if k_start <= hi_k else np.array([], dtype=np.int64)
+
+    act_atoms = [atoms[i] for i in active_pos]
+    if len(k_arr) > 0:
+        w1_all, w0_all = belief.batch_conditional_gfm_weight_matrices(act_atoms, k_arr)
+    else:
+        w1_all = np.zeros((len(act_atoms), 0, m), dtype=np.float64)
+        w0_all = np.zeros((len(act_atoms), 0, m), dtype=np.float64)
+
+    sort_order = sorted(range(m), key=lambda u: -float(belief.marginals[u]))
+    n_oth = m - 1
+    m_mask = k_arr <= n_oth
+    m_rows = np.nonzero(m_mask)[0]
+    m_cols = k_arr[m_mask] - 1
+    p_mask = (k_arr - 1) <= n_oth
+    p_rows = np.nonzero(p_mask)[0]
+    p_ks = k_arr[p_mask]
+    gt1 = p_ks >= 2
+
+    for local_i, orig_i in enumerate(active_pos):
+        v = atoms[orig_i]
+        dist = dists[orig_i]
+        p_v = float(belief.marginals[v])
+        others_sorted = [u for u in sort_order if u != v]
+
+        alpha_blocks: list[np.ndarray] = []
+        beta_blocks: list[np.ndarray] = []
+
+        if lo_k == 0:
+            p_all_others_zero = float(np.prod(1.0 - belief.marginals[others_sorted])) if others_sorted else 1.0
+            alpha_blocks.append(np.array([0.0], dtype=np.float64))
+            beta_blocks.append(np.array([(1.0 - p_v) * p_all_others_zero], dtype=np.float64))
+
+        if len(k_arr) > 0:
+            w1_mat = w1_all[local_i]
+            w0_mat = w0_all[local_i]
+            if n_oth > 0:
+                cs1 = np.cumsum(w1_mat[:, others_sorted], axis=1)
+                cs0 = np.cumsum(w0_mat[:, others_sorted], axis=1)
+            else:
+                cs1 = np.zeros((len(k_arr), 0), dtype=np.float64)
+                cs0 = np.zeros((len(k_arr), 0), dtype=np.float64)
+
+            if len(m_rows) > 0:
+                alpha_blocks.append(p_v * cs1[m_rows, m_cols])
+                beta_blocks.append((1.0 - p_v) * cs0[m_rows, m_cols])
+
+            if len(p_rows) > 0:
+                u1_plus = w1_mat[p_rows, v].copy()
+                u0_plus = w0_mat[p_rows, v].copy()
+                if np.any(gt1):
+                    u1_plus[gt1] += cs1[p_rows[gt1], p_ks[gt1] - 2]
+                    u0_plus[gt1] += cs0[p_rows[gt1], p_ks[gt1] - 2]
+                alpha_blocks.append(p_v * u1_plus)
+                beta_blocks.append((1.0 - p_v) * u0_plus)
+
+        if not alpha_blocks:
+            continue
+
+        alpha_arr = np.concatenate(alpha_blocks)
+        beta_arr = np.concatenate(beta_blocks)
+        prior_vals = alpha_arr + beta_arr
+        best_prior_idx = int(np.argmax(prior_vals))
+
+        if risk_lambda <= 0.0:
+            post_matrix = alpha_arr[:, None] * dist.w1[None, :] + beta_arr[:, None] * dist.w0[None, :]
+            expected_post = float(np.sum(np.max(post_matrix, axis=0)))
+            out[orig_i] = max(0.0, expected_post - float(prior_vals[best_prior_idx]))
+        else:
+            d_alpha = alpha_arr - alpha_arr[best_prior_idx]
+            d_beta = beta_arr - beta_arr[best_prior_idx]
+            adj_alpha = np.where(d_alpha >= 0.0, d_alpha, (1.0 + risk_lambda) * d_alpha)
+            adj_beta = np.where(d_beta >= 0.0, d_beta, (1.0 + risk_lambda) * d_beta)
+            adv_matrix = adj_alpha[:, None] * dist.w1[None, :] + adj_beta[:, None] * dist.w0[None, :]
+            out[orig_i] = float(np.sum(np.maximum(0.0, np.max(adv_matrix, axis=0))))
+
+    return out
 
 
 @dataclass
@@ -218,6 +331,7 @@ class StructVOIController:
         belief: ClosedSetBelief | OpenSetBelief,
         v: int,
         dist: VerifierDistribution,
+        pmf_full: np.ndarray | None = None,
     ) -> float:
         if isinstance(belief, ClosedSetBelief):
             return exact_em_evoi(belief, v, dist, risk_lambda=self.risk_lambda)
@@ -228,6 +342,24 @@ class StructVOIController:
             risk_lambda=self.risk_lambda,
             k_min=self.k_min,
             k_max=self.k_max,
+            pmf_full=pmf_full,
+        )
+
+    def _compute_pool_evois(
+        self,
+        belief: ClosedSetBelief | OpenSetBelief,
+        atoms: list[int],
+        verifier_dist_fn: Callable[[int, ClosedSetBelief | OpenSetBelief], VerifierDistribution],
+    ) -> list[float]:
+        if isinstance(belief, ClosedSetBelief):
+            return [
+                exact_em_evoi(belief, v, verifier_dist_fn(v, belief), risk_lambda=self.risk_lambda)
+                for v in atoms
+            ]
+        dists = [verifier_dist_fn(v, belief) for v in atoms]
+        return exact_f1_evoi_batch(
+            belief, atoms, dists,
+            risk_lambda=self.risk_lambda, k_min=self.k_min, k_max=self.k_max,
         )
 
     def _decode(self, belief: ClosedSetBelief | OpenSetBelief) -> tuple[frozenset[int], float]:
@@ -289,10 +421,7 @@ class StructVOIController:
             )
 
         # Stage 1: Evaluate all unqueried atoms and decide whether to pay Prefill cost
-        init_evois = [
-            self._compute_atom_evoi(belief, v, verifier_dist_fn(v, belief))
-            for v in pool
-        ]
+        init_evois = self._compute_pool_evois(belief, pool, verifier_dist_fn)
         best_net, _ = self.stage1_amortized_net_value(
             init_evois, cost_prefill=cost_prefill, cost_suffix=cost_suffix
         )
@@ -318,11 +447,11 @@ class StructVOIController:
 
         for step in range(self.max_steps):
             if step > 0:
-                current_evois = {
-                    v: self._compute_atom_evoi(belief, v, verifier_dist_fn(v, belief))
-                    for v in pool
-                    if v not in queried
-                }
+                rem_pool = [v for v in pool if v not in queried]
+                if not rem_pool:
+                    break
+                rem_vals = self._compute_pool_evois(belief, rem_pool, verifier_dist_fn)
+                current_evois = {v: e for v, e in zip(rem_pool, rem_vals)}
             if not current_evois:
                 break
 

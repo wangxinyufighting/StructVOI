@@ -102,6 +102,7 @@ def main() -> None:
                 "evidence_text": "\n".join(ev_lines),
                 "top_sims": sims_list,
                 "retrieved_herbs": ranked_herbs,
+                "herb_sim_scores": {h: round(float(sc), 4) for h, sc in top_herbs.items()},
             }
 
     out_path = ROOT / "runs" / args.benchmark / "track3_matched_evidence.json"

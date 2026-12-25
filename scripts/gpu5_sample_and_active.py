@@ -26,16 +26,20 @@ def _resolve_backend(req: str) -> str:
         return "hf"
 
 
-def load_split_records(benchmark: str, n_calib: int, n_dev: int, n_test: int) -> list[dict[str, Any]]:
+def load_split_records(
+    benchmark: str, n_calib: int, n_dev: int, n_test: int, test_offset: int = 0
+) -> list[dict[str, Any]]:
     pdir = ROOT / "data" / "processed" / benchmark
     limits = [
-        ("calib_train", pdir / "calib_train.jsonl", n_calib),
-        ("dev", pdir / "dev.jsonl", n_dev),
-        ("sealed_test", pdir / "sealed_test_inputs.jsonl", n_test),
+        ("calib_train", pdir / "calib_train.jsonl", 0, n_calib),
+        ("dev", pdir / "dev.jsonl", 0, n_dev),
+        ("sealed_test", pdir / "sealed_test_inputs.jsonl", test_offset, n_test),
     ]
     all_recs: list[dict[str, Any]] = []
-    for sp, path, lim in limits:
+    for sp, path, off, lim in limits:
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if off > 0:
+            rows = rows[off:]
         if lim > 0:
             rows = rows[:lim]
         for r in rows:
@@ -56,6 +60,7 @@ def main() -> None:
     parser.add_argument("--n-calib", type=int, default=400)
     parser.add_argument("--n-dev", type=int, default=300)
     parser.add_argument("--n-test", type=int, default=800)
+    parser.add_argument("--test-offset", type=int, default=0)
     parser.add_argument("--gpu-mem-util", type=float, default=0.72)
     parser.add_argument("--backend", choices=["auto", "vllm", "hf"], default="auto")
     parser.add_argument("--greedy-batch-size", type=int, default=48)
@@ -67,7 +72,7 @@ def main() -> None:
     args = parser.parse_args()
     backend = _resolve_backend(args.backend)
 
-    recs = load_split_records(args.benchmark, args.n_calib, args.n_dev, args.n_test)
+    recs = load_split_records(args.benchmark, args.n_calib, args.n_dev, args.n_test, test_offset=args.test_offset)
     ev_map: dict[str, str] | None = None
     if args.evidence_json and args.evidence_json.exists():
         raw_ev = json.loads(args.evidence_json.read_text(encoding="utf-8"))

@@ -25,16 +25,20 @@ TASK_TYPE_MAP = {
 }
 
 
-def load_split_records(benchmark: str, n_calib: int, n_dev: int, n_test: int) -> list[dict[str, Any]]:
+def load_split_records(
+    benchmark: str, n_calib: int, n_dev: int, n_test: int, test_offset: int = 0
+) -> list[dict[str, Any]]:
     pdir = ROOT / "data" / "processed" / benchmark
     limits = [
-        ("calib_train", pdir / "calib_train.jsonl", n_calib),
-        ("dev", pdir / "dev.jsonl", n_dev),
-        ("sealed_test", pdir / "sealed_test_inputs.jsonl", n_test),
+        ("calib_train", pdir / "calib_train.jsonl", 0, n_calib),
+        ("dev", pdir / "dev.jsonl", 0, n_dev),
+        ("sealed_test", pdir / "sealed_test_inputs.jsonl", test_offset, n_test),
     ]
     all_recs: list[dict[str, Any]] = []
-    for sp, path, lim in limits:
+    for sp, path, off, lim in limits:
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if off > 0:
+            rows = rows[off:]
         if lim > 0:
             rows = rows[:lim]
         for r in rows:
@@ -53,9 +57,11 @@ def main() -> None:
     parser.add_argument("--n-calib", type=int, default=400)
     parser.add_argument("--n-dev", type=int, default=300)
     parser.add_argument("--n-test", type=int, default=800)
+    parser.add_argument("--test-offset", type=int, default=0)
     parser.add_argument("--max-open-atoms", type=int, default=25)
     parser.add_argument("--suffix-batch-size", type=int, default=16)
     parser.add_argument("--trust-remote-code", action="store_true")
+    parser.add_argument("--no-chat-template", action="store_true")
     parser.add_argument("--evidence-json", type=Path, default=None)
     parser.add_argument("--include-retrieved-atoms", action="store_true")
     args = parser.parse_args()
@@ -63,7 +69,7 @@ def main() -> None:
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    recs = load_split_records(args.benchmark, args.n_calib, args.n_dev, args.n_test)
+    recs = load_split_records(args.benchmark, args.n_calib, args.n_dev, args.n_test, test_offset=args.test_offset)
     sample_map = {
         row["id"]: row
         for row in (
@@ -119,9 +125,13 @@ def main() -> None:
             ev_entry = ev_data.get(qid, {})
             ev_text = ev_entry.get("evidence_text") if ev_entry else None
 
+            all_opts_txt: str | None = None
+            a_labels: list[str] | None = None
             if is_closed:
                 atom_keys = list(rec["option_keys"])
                 atom_texts = [rec["options"][k] for k in atom_keys]
+                all_opts_txt = "\n".join(f"{k}. {rec['options'][k]}" for k in atom_keys)
+                a_labels = list(atom_keys)
             else:
                 srow = sample_map.get(qid, {})
                 cnt: Counter[str] = Counter()
@@ -143,6 +153,9 @@ def main() -> None:
                 atoms=atom_texts,
                 evidence=ev_text,
                 suffix_batch_size=args.suffix_batch_size,
+                all_options_text=all_opts_txt,
+                atom_labels=a_labels,
+                use_chat_template=(not args.no_chat_template),
             )
 
             atom_records = []

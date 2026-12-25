@@ -337,3 +337,81 @@ def test_synthetic_open_set_structvoi_beats_random_and_max_entropy() -> None:
     assert float(np.mean(f1_voi)) > float(np.mean(f1_base))
     assert float(np.mean(f1_voi)) >= float(np.mean(f1_rand))
     assert float(np.mean(f1_voi)) >= float(np.mean(f1_ent)) - 1e-3
+
+
+def test_radon_nikodym_lr_invariance_under_skewed_priors() -> None:
+    """Verify exact Radon-Nikodym inverse-propensity LR quadrature preserves tail LRs under skewed priors."""
+    rng = np.random.default_rng(2026)
+    n = 4000
+    p_base = np.where(
+        rng.uniform(size=n) < 0.85,
+        rng.uniform(0.04, 0.14, size=n),
+        rng.uniform(0.65, 0.85, size=n),
+    )
+    z_perp_true = rng.normal(0.0, 1.5, size=n)
+    logits_true = np.log(p_base / (1.0 - p_base)) + 1.2 * z_perp_true
+    y = rng.binomial(1, 1.0 / (1.0 + np.exp(-logits_true)))
+
+    cal = ConditionalResidualCalibrator(l2_reg=1e-3, n_bins=20).fit(p_base, z_perp_true, y)
+    dist = cal.get_verifier_distribution()
+    assert abs(float(np.sum(dist.w0 * dist.lr)) - 1.0) < 1e-12
+    assert dist.lr_max > 10.0, f"Radon-Nikodym quadrature crushed lr_max to {dist.lr_max}"
+    assert dist.lr_min < 0.12, f"Radon-Nikodym quadrature crushed lr_min to {dist.lr_min}"
+
+
+def test_vectorized_open_set_evoi_large_m_and_risk_lambda() -> None:
+    """Verify batch-vectorized exact_f1_evoi matches single-atom exact_f1_evoi to 1e-13 for m=25."""
+    from structvoi.core.evoi import exact_f1_evoi_batch
+
+    rng = np.random.default_rng(42)
+    m = 25
+    marginals = rng.uniform(0.05, 0.85, size=m)
+    belief = OpenSetBelief([f"h{i}" for i in range(m)], marginals)
+    dist = VerifierDistribution.from_gaussian_scores(mu1=1.2, sigma1=1.0, mu0=-1.0, sigma0=1.0, n_bins=21)
+    pmf = belief.length_pmf()
+
+    batch_vals = exact_f1_evoi_batch(belief, list(range(m)), [dist] * m, risk_lambda=0.15, k_min=1)
+    for v in (0, 5, 12, 24):
+        e_cached = exact_f1_evoi(belief, v, dist, risk_lambda=0.15, k_min=1, pmf_full=pmf)
+        e_fresh = exact_f1_evoi(belief, v, dist, risk_lambda=0.15, k_min=1, pmf_full=None)
+        assert abs(e_cached - e_fresh) < 1e-14
+        assert abs(batch_vals[v] - e_fresh) < 1e-13
+        assert e_cached >= 0.0
+        # Risk penalty can never increase EVOI relative to risk-neutral
+        e_neutral = exact_f1_evoi(belief, v, dist, risk_lambda=0.0, k_min=1, pmf_full=pmf)
+        assert e_cached <= e_neutral + 1e-12
+
+
+def test_chat_atomic_prompts_preserve_full_context_and_bit_exact_split() -> None:
+    """Verify ChatML atomic polarity prompts keep all options A..E in shared prefix and split cleanly."""
+    from structvoi.llm.engine import build_chat_atomic_polarity_prompts
+
+    class _MockChatTok:
+        chat_template = "mock"
+
+        def apply_chat_template(self, msgs, tokenize=False, add_generation_prompt=True, enable_thinking=False):
+            out = ""
+            for m in msgs:
+                out += f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n"
+            if add_generation_prompt:
+                out += "<|im_start|>assistant\n"
+            return out
+
+    tok = _MockChatTok()
+    all_opts = "A. Option Alpha\nB. Option Beta\nC. Option Gamma"
+    pref, pairs, is_chat = build_chat_atomic_polarity_prompts(
+        tok,
+        task_type="closed_zh",
+        question="测试题干",
+        atoms=["Option Alpha", "Option Beta", "Option Gamma"],
+        all_options_text=all_opts,
+        atom_labels=["A", "B", "C"],
+    )
+    assert is_chat is True
+    assert "A. Option Alpha" in pref and "C. Option Gamma" in pref
+    assert "<|im_start|>system" in pref
+    assert len(pairs) == 3
+    for inc_s, exc_s in pairs:
+        assert "<|im_start|>assistant\n" in inc_s
+        assert "<|im_start|>assistant\n" in exc_s
+        assert "选入" in inc_s and "排除" in exc_s

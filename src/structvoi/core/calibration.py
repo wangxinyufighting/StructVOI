@@ -314,11 +314,25 @@ class ConditionalResidualCalibrator:
         if wz_eff < 1e-3 or np.std(log_lrs) < 1e-4:
             return VerifierDistribution.uninformative()
 
-        # Construct Bayes-consistent quadrature directly from calibrated residual log-LRs:
-        # For each calibration sample i, w1_i / w0_i = exp(log_lr_i) * (P(y=0)/P(y=1)) normalized
-        # via exact conditional mixture weights so E_{P0}[lr] == 1 strictly!
-        n_eff_bins = max(2, min(self.n_bins, int(np.sqrt(len(y)))))
-        edges = np.unique(np.quantile(log_lrs, np.linspace(0.0, 1.0, n_eff_bins + 1)))
+        # Construct exact Bayes-consistent Radon-Nikodym quadrature directly from
+        # calibrated conditional residual log-LRs:
+        #   w1_i = q_i / pi_i,   w0_i = (1 - q_i) / (1 - pi_i)
+        # Satisfies w1_i / w0_i == exp(log_lr_i) IDENTICALLY for every sample i
+        # regardless of prior skew pi_i, and E[w1_i] == E[w0_i] == 1 so E_{P0}[lr] == 1!
+        # Tail-preserving quantile grid retains strong verifier confidence extremes.
+        if self.n_bins >= 15 and len(y) >= 400:
+            q_grid = np.array(
+                [
+                    0.0, 0.005, 0.015, 0.03, 0.06, 0.10, 0.16, 0.23, 0.31, 0.40,
+                    0.50, 0.60, 0.69, 0.77, 0.84, 0.90, 0.94, 0.97, 0.985, 0.995, 1.0,
+                ],
+                dtype=np.float64,
+            )
+        else:
+            n_eff_bins = max(2, min(self.n_bins, int(np.sqrt(len(y)))))
+            q_grid = np.linspace(0.0, 1.0, n_eff_bins + 1)
+
+        edges = np.unique(np.quantile(log_lrs, q_grid))
         if len(edges) < 3:
             return VerifierDistribution.uninformative()
 
@@ -326,13 +340,14 @@ class ConditionalResidualCalibrator:
         k_bins = len(edges) - 1
         w0 = np.zeros(k_bins, dtype=np.float64)
         w1 = np.zeros(k_bins, dtype=np.float64)
-        p_priors = self.predict_prior_prob(p)
+        p_priors = np.clip(self.predict_prior_prob(p), 1e-4, 1.0 - 1e-4)
         p_posts = sigmoid(_logit(p_priors) + log_lrs)
+        inv_w1 = p_posts / p_priors
+        inv_w0 = (1.0 - p_posts) / (1.0 - p_priors)
         for b in range(k_bins):
             mask = bin_ids == b
-            # Model-consistent conditional expectations given y=1 vs y=0
-            w1[b] = float(np.sum(p_posts[mask])) + 1e-6
-            w0[b] = float(np.sum(1.0 - p_posts[mask])) + 1e-6
+            w1[b] = float(np.sum(inv_w1[mask])) + 1e-6
+            w0[b] = float(np.sum(inv_w0[mask])) + 1e-6
 
         w1 /= w1.sum()
         w0 /= w0.sum()

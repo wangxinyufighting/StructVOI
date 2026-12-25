@@ -41,17 +41,18 @@ class AtomicProbeOutput:
     suffix_ms: float
 
 
+SPLIT_SENTINEL = "<<<STRUCTVOI_ATOM_SPLIT>>>"
+
+
 def build_atomic_polarity_prompts(
     task_type: Literal["closed_zh", "closed_en", "open_zh", "open_en"],
     question: str,
     atom: str,
     evidence: str | None = None,
+    all_options_text: str | None = None,
+    atom_label: str | None = None,
 ) -> tuple[str, str, str]:
-    """Return (shared_prefix, inc_suffix, exc_suffix) for KV-Cache prefix sharing.
-
-    The shared prefix contains the full question (and optional matched evidence E(x)),
-    prefilled EXACTLY ONCE per question. Only the short ~15-token suffix varies per atom.
-    """
+    """Return (shared_prefix, inc_suffix, exc_suffix) for plain-completion KV-Cache fallback."""
     ev_block = ""
     if evidence and evidence.strip():
         if task_type.endswith("_zh"):
@@ -59,25 +60,34 @@ def build_atomic_polarity_prompts(
         else:
             ev_block = f"\nReference Evidence:\n{evidence.strip()}\n"
 
+    opts_block = ""
+    if all_options_text and all_options_text.strip():
+        if task_type.endswith("_zh"):
+            opts_block = f"\n全部候选选项：\n{all_options_text.strip()}\n"
+        else:
+            opts_block = f"\nAll Candidate Answers:\n{all_options_text.strip()}\n"
+
+    atom_disp = f"{atom_label}. {atom}" if atom_label else atom
+
     if task_type == "closed_zh":
-        prefix = f"请根据以下中医多选题题干，逐项严谨判断候选选项是否正确。{ev_block}\n题干：{question.strip()}\n"
-        inc_suffix = f"\n候选选项：「{atom}」\n判断：该选项是否应当选入正确答案？只回答“是”或“否”：\n答案："
-        exc_suffix = f"\n候选选项：「{atom}」\n判断：该选项是否应当从正确答案中排除？只回答“是”或“否”：\n答案："
+        prefix = f"请根据以下中医多选题题干与全部选项，逐项严谨判断候选选项是否正确。{ev_block}\n题干：{question.strip()}{opts_block}\n"
+        inc_suffix = f"\n待判断选项：「{atom_disp}」\n判断：该选项是否应当选入正确答案？只回答“是”或“否”：\n答案："
+        exc_suffix = f"\n待判断选项：「{atom_disp}」\n判断：该选项是否应当从正确答案中排除？只回答“是”或“否”：\n答案："
     elif task_type == "open_zh":
         prefix = f"请根据以下中医临床主治，判断候选药味是否适合纳入处方。{ev_block}\n临床主治：{question.strip()}\n"
-        inc_suffix = f"\n候选药味：「{atom}」\n判断：该药味是否应当纳入本方？只回答“是”或“否”：\n答案："
-        exc_suffix = f"\n候选药味：「{atom}」\n判断：该药味是否应当从本方中排除？只回答“是”或“否”：\n答案："
+        inc_suffix = f"\n候选药味：「{atom_disp}」\n判断：该药味是否应当纳入本方？只回答“是”或“否”：\n答案："
+        exc_suffix = f"\n候选药味：「{atom_disp}」\n判断：该药味是否应当从本方中排除？只回答“是”或“否”：\n答案："
     elif task_type == "closed_en":
         prefix = (
             f"Determine whether each candidate answer is correct for the question below."
-            f"{ev_block}\nQuestion: {question.strip()}\n"
+            f"{ev_block}\n{question.strip()}{opts_block}\n"
         )
         inc_suffix = (
-            f"\nCandidate Answer: {atom}\n"
+            f"\nTarget Candidate: {atom_disp}\n"
             f"Question: Should this candidate be INCLUDED in the correct answer set? Reply Yes or No.\nAnswer:"
         )
         exc_suffix = (
-            f"\nCandidate Answer: {atom}\n"
+            f"\nTarget Candidate: {atom_disp}\n"
             f"Question: Should this candidate be EXCLUDED from the correct answer set? Reply Yes or No.\nAnswer:"
         )
     else:  # open_en (QAMPARI)
@@ -86,14 +96,126 @@ def build_atomic_polarity_prompts(
             f"{ev_block}\nQuestion: {question.strip()}\n"
         )
         inc_suffix = (
-            f"\nCandidate Entity: {atom}\n"
+            f"\nCandidate Entity: {atom_disp}\n"
             f"Question: Should this entity be INCLUDED in the answer set? Reply Yes or No.\nAnswer:"
         )
         exc_suffix = (
-            f"\nCandidate Entity: {atom}\n"
+            f"\nCandidate Entity: {atom_disp}\n"
             f"Question: Should this entity be EXCLUDED from the answer set? Reply Yes or No.\nAnswer:"
         )
     return prefix, inc_suffix, exc_suffix
+
+
+def build_chat_atomic_polarity_prompts(
+    tokenizer: Any,
+    task_type: Literal["closed_zh", "closed_en", "open_zh", "open_en"],
+    question: str,
+    atoms: Sequence[str],
+    evidence: str | None = None,
+    all_options_text: str | None = None,
+    atom_labels: Sequence[str] | None = None,
+) -> tuple[str, list[tuple[str, str]], bool]:
+    """Build ChatML Instruct-aligned (shared_prefix, [(inc_suffix, exc_suffix), ...], is_chat).
+
+    Places full comparative context (question + ALL candidate options A..E + optional evidence)
+    inside the shared ChatML system+user prefix (prefilled ONCE in KV-Cache) without revealing
+    the weak solver's draft (zero anchoring / sycophancy bias!).
+    Uses a unique sentinel split so it works identically across Qwen2.5, Qwen3, GLM-4, Phi-4, and Llama.
+    """
+    has_chat = hasattr(tokenizer, "apply_chat_template") and getattr(tokenizer, "chat_template", None) is not None
+    if not has_chat:
+        p0, _, _ = build_atomic_polarity_prompts(
+            task_type, question, atoms[0], evidence=evidence,
+            all_options_text=all_options_text,
+            atom_label=(atom_labels[0] if atom_labels else None),
+        )
+        pairs = []
+        for i, a in enumerate(atoms):
+            _, inc_s, exc_s = build_atomic_polarity_prompts(
+                task_type, question, a, evidence=evidence,
+                all_options_text=all_options_text,
+                atom_label=(atom_labels[i] if atom_labels else None),
+            )
+            pairs.append((inc_s, exc_s))
+        return p0, pairs, False
+
+    ev_block = ""
+    if evidence and evidence.strip():
+        if task_type.endswith("_zh"):
+            ev_block = f"参考资料：\n{evidence.strip()}\n\n"
+        else:
+            ev_block = f"Reference Evidence:\n{evidence.strip()}\n\n"
+
+    opts_block = ""
+    if all_options_text and all_options_text.strip():
+        if task_type.endswith("_zh"):
+            opts_block = f"\n全部候选选项：\n{all_options_text.strip()}"
+        else:
+            opts_block = f"\nAll Candidate Answers:\n{all_options_text.strip()}"
+
+    if task_type == "closed_zh":
+        sys_msg = "你是严谨的中医学专家。请结合题干与全部选项的对比关系，判断指定选项是否属于多项选择题的正确答案（至少两项正确）。只输出一个字：“是”或“否”。"
+        shared_user = f"{ev_block}题干：{question.strip()}{opts_block}"
+    elif task_type == "open_zh":
+        sys_msg = "你是严谨的中医临床处方专家。请根据临床主治（及参考医案）判断指定中药是否适合纳入核心处方。只输出一个字：“是”或“否”。"
+        shared_user = f"{ev_block}临床主治：{question.strip()}"
+    elif task_type == "closed_en":
+        sys_msg = "You are a rigorous reading comprehension expert. Consider the passage, question, and all candidate answers together to judge whether a target candidate is correct (one or more may be correct). Reply with a single word: Yes or No."
+        shared_user = f"{ev_block}{question.strip()}{opts_block}"
+    else:
+        sys_msg = "You are a rigorous factual knowledge expert. Judge whether the candidate entity belongs to the true answer set for the question. Reply with a single word: Yes or No."
+        shared_user = f"{ev_block}Question: {question.strip()}"
+
+    def _render_pair(atom_text: str, lbl: str | None) -> tuple[str, str, str]:
+        disp = f"{lbl}. {atom_text}" if lbl else atom_text
+        if task_type == "closed_zh":
+            inc_q = f"请判断选项「{disp}」是否应当【选入】正确答案？只回答“是”或“否”："
+            exc_q = f"请判断选项「{disp}」是否应当从正确答案中【排除】？只回答“是”或“否”："
+        elif task_type == "open_zh":
+            inc_q = f"请判断候选药味「{disp}」是否应当【纳入】本方？只回答“是”或“否”："
+            exc_q = f"请判断候选药味「{disp}」是否应当从本方中【排除】？只回答“是”或“否”："
+        elif task_type == "closed_en":
+            inc_q = f"Should candidate \"{disp}\" be INCLUDED in the correct answer set? Reply ONLY Yes or No:"
+            exc_q = f"Should candidate \"{disp}\" be EXCLUDED from the correct answer set? Reply ONLY Yes or No:"
+        else:
+            inc_q = f"Should entity \"{disp}\" be INCLUDED in the answer set? Reply ONLY Yes or No:"
+            exc_q = f"Should entity \"{disp}\" be EXCLUDED from the answer set? Reply ONLY Yes or No:"
+
+        def _split_one(q_part: str) -> tuple[str, str]:
+            msgs = [
+                {"role": "system", "content": sys_msg},
+                {"role": "user", "content": f"{shared_user}\n{SPLIT_SENTINEL}{q_part}"},
+            ]
+            try:
+                full = tokenizer.apply_chat_template(
+                    msgs, tokenize=False, add_generation_prompt=True, enable_thinking=False
+                )
+            except TypeError:
+                full = tokenizer.apply_chat_template(
+                    msgs, tokenize=False, add_generation_prompt=True
+                )
+            except Exception:
+                # Fallback for templates that disallow a separate system role
+                msgs_u = [{"role": "user", "content": f"{sys_msg}\n\n{shared_user}\n{SPLIT_SENTINEL}{q_part}"}]
+                full = tokenizer.apply_chat_template(
+                    msgs_u, tokenize=False, add_generation_prompt=True
+                )
+            pref, suff = full.split(SPLIT_SENTINEL, 1)
+            return pref, suff
+
+        p_inc, s_inc = _split_one(inc_q)
+        _, s_exc = _split_one(exc_q)
+        return p_inc, s_inc, s_exc
+
+    shared_prefix = ""
+    suffix_pairs: list[tuple[str, str]] = []
+    for i, atom_text in enumerate(atoms):
+        lbl = atom_labels[i] if atom_labels else None
+        pref, s_inc, s_exc = _render_pair(atom_text, lbl)
+        if i == 0:
+            shared_prefix = pref
+        suffix_pairs.append((s_inc, s_exc))
+    return shared_prefix, suffix_pairs, True
 
 
 def _clone_past_key_values(past_kv: Any) -> Any:
@@ -191,10 +313,13 @@ class PrefixCachedAtomicVerifier:
         atoms: Sequence[str],
         evidence: str | None = None,
         suffix_batch_size: int = 16,
+        all_options_text: str | None = None,
+        atom_labels: Sequence[str] | None = None,
+        use_chat_template: bool = True,
     ) -> list[AtomicProbeOutput]:
-        """Prefill (question + evidence) ONCE, then score all atom suffixes in batched KV-Cache passes.
+        """Prefill (question + full comparative options + evidence) ONCE, then score all atom suffixes in batched KV-Cache passes.
 
-        10x-20x faster than sequential batch=1 suffix launches while producing identical logits!
+        Supports native ChatML Instruct templates across Qwen2.5/Qwen3/GLM-4/Phi-4/Llama!
         """
         import torch
 
@@ -202,11 +327,68 @@ class PrefixCachedAtomicVerifier:
             return []
 
         is_zh = task_type.endswith("_zh")
-        prefix, _, _ = build_atomic_polarity_prompts(task_type, question, atoms[0], evidence)
+        if use_chat_template:
+            prefix, suffix_pairs, is_chat = build_chat_atomic_polarity_prompts(
+                self.tokenizer,
+                task_type=task_type,
+                question=question,
+                atoms=atoms,
+                evidence=evidence,
+                all_options_text=all_options_text,
+                atom_labels=atom_labels,
+            )
+        else:
+            is_chat = False
+            prefix, _, _ = build_atomic_polarity_prompts(
+                task_type, question, atoms[0], evidence=evidence,
+                all_options_text=all_options_text,
+                atom_label=(atom_labels[0] if atom_labels else None),
+            )
+            suffix_pairs = []
+            for i, a in enumerate(atoms):
+                _, inc_s, exc_s = build_atomic_polarity_prompts(
+                    task_type, question, a, evidence=evidence,
+                    all_options_text=all_options_text,
+                    atom_label=(atom_labels[i] if atom_labels else None),
+                )
+                suffix_pairs.append((inc_s, exc_s))
 
-        # 1. One-time Prefill of shared prefix
-        prefix_ids = self.tokenizer(prefix, return_tensors="pt", add_special_tokens=True).input_ids.to(self.device)
-        prefill_tok_count = int(prefix_ids.shape[1])
+        # 1. Bit-exact token-level Longest Common Prefix across all 2*M full ChatML prompts.
+        # Guarantees prefix_ids + suffix_ids == tokenizer.encode(prefix + suffix) identically
+        # across Qwen2.5, Qwen3, GLM-4, Phi-4, and Llama with zero BPE boundary mismatch!
+        full_token_lists: list[list[int]] = []
+        for inc_suffix, exc_suffix in suffix_pairs:
+            full_token_lists.append(
+                self.tokenizer.encode(prefix + inc_suffix, add_special_tokens=(not is_chat))
+            )
+            full_token_lists.append(
+                self.tokenizer.encode(prefix + exc_suffix, add_special_tokens=(not is_chat))
+            )
+
+        min_full_len = min(len(t) for t in full_token_lists)
+        lcp_len = 0
+        ref_seq = full_token_lists[0]
+        while lcp_len < min_full_len - 1:
+            tok_i = ref_seq[lcp_len]
+            if all(seq[lcp_len] == tok_i for seq in full_token_lists[1:]):
+                lcp_len += 1
+            else:
+                break
+        if lcp_len == 0:
+            # Fallback if prefix was empty
+            prefix_ids = self.tokenizer(
+                prefix, return_tensors="pt", add_special_tokens=(not is_chat)
+            ).input_ids.to(self.device)
+            prefill_tok_count = int(prefix_ids.shape[1])
+            suffix_token_lists = [
+                self.tokenizer.encode(s, add_special_tokens=False)
+                for pair in suffix_pairs
+                for s in pair
+            ]
+        else:
+            prefix_ids = torch.tensor([ref_seq[:lcp_len]], dtype=torch.long, device=self.device)
+            prefill_tok_count = lcp_len
+            suffix_token_lists = [seq[lcp_len:] for seq in full_token_lists]
 
         self._sync()
         t0 = time.perf_counter()
@@ -215,15 +397,6 @@ class PrefixCachedAtomicVerifier:
         self._sync()
         prefill_ms = (time.perf_counter() - t0) * 1000.0
         base_kv = prefill_out.past_key_values
-
-        # Tokenize all 2 * M suffixes (inc and exc per atom)
-        suffix_token_lists: list[list[int]] = []
-        for atom in atoms:
-            _, inc_suffix, exc_suffix = build_atomic_polarity_prompts(task_type, question, atom, evidence)
-            inc_t = self.tokenizer.encode(inc_suffix, add_special_tokens=False)
-            exc_t = self.tokenizer.encode(exc_suffix, add_special_tokens=False)
-            suffix_token_lists.append(inc_t)
-            suffix_token_lists.append(exc_t)
 
         pad_id = self.tokenizer.pad_token_id
         if pad_id is None:

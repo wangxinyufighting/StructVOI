@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import itertools
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import numpy as np
 from scipy.optimize import minimize
@@ -86,10 +87,12 @@ def _atom_is_positive(benchmark: str, atom_key: str, gold_label: Any) -> int:
 
 def _fit_closed_joint_prior(
     calib_items: list[dict[str, Any]], min_size: int
-) -> tuple[float, float, float]:
-    """Fit 3 joint prior scalars (gamma_set, gamma_marg, gamma_size) on calib_train by exact NLL."""
+) -> tuple[float, float, float, float]:
+    """Fit 4 joint prior scalars (gamma_set, gamma_marg, gamma_size, gamma_bias) on calib_train by exact NLL."""
     def nll(params: np.ndarray) -> float:
-        g_set, g_marg, g_size = float(params[0]), float(params[1]), float(params[2])
+        g_set, g_marg, g_size, g_bias = (
+            float(params[0]), float(params[1]), float(params[2]), float(params[3])
+        )
         losses = []
         for it in calib_items:
             m = len(it["atom_keys"])
@@ -97,7 +100,8 @@ def _fit_closed_joint_prior(
             b = ClosedSetBelief.from_trajectories(
                 it["atom_keys"], it["traj_sets"], lsets,
                 weights=it["traj_weights"],
-                gamma_set=g_set, gamma_marg=g_marg, gamma_size=g_size, smooth=0.05,
+                gamma_set=g_set, gamma_marg=g_marg, gamma_size=g_size, gamma_bias=g_bias,
+                smooth=0.05,
             )
             gold_idx_set = frozenset(i for i, k in enumerate(it["atom_keys"]) if k in set(it["gold"]))
             if gold_idx_set in lsets:
@@ -106,8 +110,8 @@ def _fit_closed_joint_prior(
         reg = 0.01 * float(np.dot(params, params))
         return float(np.mean(losses)) + reg if losses else 0.0
 
-    res = minimize(nll, x0=np.array([2.0, 1.0, 0.1]), method="Nelder-Mead", options={"maxiter": 250})
-    return float(res.x[0]), float(res.x[1]), float(res.x[2])
+    res = minimize(nll, x0=np.array([2.0, 1.0, 0.1, 0.0]), method="Nelder-Mead", options={"maxiter": 400})
+    return float(res.x[0]), float(res.x[1]), float(res.x[2]), float(res.x[3])
 
 
 def _extract_query_features(trajs: list[frozenset[int]], logprobs: list[float], m: int) -> np.ndarray:
@@ -140,6 +144,27 @@ def _naive_independent_lr(z: float, z_pos_mean: float, z_neg_mean: float, z_std:
     return float(np.exp(np.clip(log_lr, -8.0, 8.0)))
 
 
+def _extract_herb_retr_scores(ev_entry: dict[str, Any] | None) -> dict[str, float]:
+    """Extract cosine-similarity-weighted herb consensus scores from matched Track III evidence."""
+    if not ev_entry:
+        return {}
+    if "herb_sim_scores" in ev_entry and isinstance(ev_entry["herb_sim_scores"], dict):
+        return {str(k): float(v) for k, v in ev_entry["herb_sim_scores"].items()}
+    # Backwards-compatible fallback parsing evidence_text + top_sims
+    scores: dict[str, float] = {}
+    lines = str(ev_entry.get("evidence_text", "")).splitlines()
+    sims = list(ev_entry.get("top_sims", []))
+    for idx, line in enumerate(lines):
+        if "常用药味：" in line:
+            herbs_part = line.split("常用药味：", 1)[1]
+            sim_w = float(sims[idx]) if idx < len(sims) else 0.5
+            for h in herbs_part.split("、"):
+                h = h.strip()
+                if h:
+                    scores[h] = scores.get(h, 0.0) + max(0.0, sim_w)
+    return scores
+
+
 def evaluate_experiment(
     benchmark: str,
     samples_jsonl: Path,
@@ -150,6 +175,7 @@ def evaluate_experiment(
     k_base: int = 10,
     max_steps: int = 3,
     seed: int = 20261224,
+    evidence_json: Path | None = None,
 ) -> dict[str, Any]:
     is_closed = benchmark in ("cmb_multi", "multirc")
     min_size = 2 if benchmark == "cmb_multi" else 1
@@ -166,6 +192,7 @@ def evaluate_experiment(
     probe_map = {r["id"]: r for r in load_jsonl(probes_jsonl)}
     sevra_map = {r["id"]: r for r in load_jsonl(sevra_jsonl)} if (sevra_jsonl and sevra_jsonl.exists()) else {}
     strong_map = {r["id"]: r for r in load_jsonl(strong_jsonl)} if (strong_jsonl and strong_jsonl.exists()) else {}
+    ev_map = json.loads(evidence_json.read_text(encoding="utf-8")) if (evidence_json and evidence_json.exists()) else {}
 
     def assemble_item(rec: dict[str, Any], include_gold: bool) -> dict[str, Any] | None:
         qid = rec["id"]
@@ -190,12 +217,15 @@ def evaluate_experiment(
         traj_w = np.exp(lp_arr)
         traj_w = traj_w / traj_w.sum() if traj_w.sum() > 0 else np.ones(len(traj_sets)) / max(1, len(traj_sets))
 
-        # Raw empirical atom vote frequency in K base trajectories
+        # Raw empirical atom vote frequency in K base trajectories (+ matched retrieval support if Track III open-set)
         m = len(atom_keys)
         raw_p = np.zeros(m, dtype=np.float64)
         for ts in traj_sets:
             for v in ts:
                 raw_p[v] += 1.0 / max(1, len(traj_sets))
+
+        retr_map = _extract_herb_retr_scores(ev_map.get(qid)) if (not is_closed and ev_map) else {}
+        retr_scores = np.array([retr_map.get(k, 0.0) for k in atom_keys], dtype=np.float64)
 
         # Cost ledger for base sampling
         base_prompt_tok = float(srow.get("prompt_tokens", 0))
@@ -213,6 +243,7 @@ def evaluate_experiment(
             "traj_lps": traj_lps,
             "traj_weights": traj_w.tolist(),
             "raw_p": raw_p,
+            "retr_scores": retr_scores,
             "q_feat": _extract_query_features(traj_sets, traj_lps, m),
             "base_prompt_tok": base_prompt_tok,
             "base_decode_tok": base_decode_tok,
@@ -237,9 +268,38 @@ def evaluate_experiment(
     # PHASE 1: STRICT CALIBRATION ON `calib_train` ONLY (ZERO TEST ACCESS!)
     # =========================================================================
     if is_closed:
-        g_set, g_marg, g_size = _fit_closed_joint_prior(calib_items, min_size=min_size)
+        g_set, g_marg, g_size, g_bias = _fit_closed_joint_prior(calib_items, min_size=min_size)
     else:
-        g_set, g_marg, g_size = 2.0, 1.0, 0.0
+        g_set, g_marg, g_size, g_bias = 2.0, 1.0, 0.0, 0.0
+
+    # Fit open-set retrieval-aware prior if Track III evidence is provided (strictly on calib_train!)
+    use_open_retr_prior = (not is_closed) and bool(ev_map) and any(
+        float(np.max(it["retr_scores"])) > 0.0 for it in calib_items if len(it["retr_scores"]) > 0
+    )
+    open_retr_prior_w = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    if use_open_retr_prior:
+        X_rp, y_rp = [], []
+        for it in calib_items:
+            raw_p_s = np.clip((it["raw_p"] * k_base + 0.25) / (k_base + 1.0), 1e-4, 1.0 - 1e-4)
+            for v, arow in enumerate(it["atom_rows"]):
+                X_rp.append([1.0, float(_logit(raw_p_s[v])), float(it["retr_scores"][v])])
+                y_rp.append(_atom_is_positive(benchmark, arow["atom_key"], it["gold"]))
+        X_rp_arr = np.asarray(X_rp, dtype=np.float64)
+        y_rp_arr = np.asarray(y_rp, dtype=np.float64)
+        open_retr_prior_w = ConditionalResidualCalibrator._fit_logistic(
+            X_rp_arr, y_rp_arr, l2_reg=0.01, nonneg_cols=(1, 2)
+        )
+
+    def open_base_p_vec(it: dict[str, Any]) -> np.ndarray:
+        raw_p_s = np.clip((it["raw_p"] * k_base + 0.25) / (k_base + 1.0), 1e-4, 1.0 - 1e-4)
+        if use_open_retr_prior:
+            logits = (
+                open_retr_prior_w[0]
+                + open_retr_prior_w[1] * _logit(raw_p_s)
+                + open_retr_prior_w[2] * it["retr_scores"]
+            )
+            return np.clip(sigmoid(logits), 1e-4, 1.0 - 1e-4)
+        return raw_p_s
 
     # Collect atom-level calibration triples (p_base, z_bidir, z_unidir, y_atom) on calib_train
     p_cal, zb_cal, zu_cal, y_cal = [], [], [], []
@@ -249,11 +309,12 @@ def evaluate_experiment(
             lsets = _legal_sets(m, min_size)
             b0 = ClosedSetBelief.from_trajectories(
                 it["atom_keys"], it["traj_sets"], lsets,
-                weights=it["traj_weights"], gamma_set=g_set, gamma_marg=g_marg, gamma_size=g_size,
+                weights=it["traj_weights"],
+                gamma_set=g_set, gamma_marg=g_marg, gamma_size=g_size, gamma_bias=g_bias,
             )
             p_vec = b0.all_marginals()
         else:
-            p_vec = np.clip((it["raw_p"] * k_base + 0.25) / (k_base + 1.0), 1e-4, 1.0 - 1e-4)
+            p_vec = open_base_p_vec(it)
 
         for v, arow in enumerate(it["atom_rows"]):
             p_cal.append(float(p_vec[v]))
@@ -261,9 +322,9 @@ def evaluate_experiment(
             zu_cal.append(float(arow["z_unidir"]))
             y_cal.append(_atom_is_positive(benchmark, arow["atom_key"], it["gold"]))
 
-    # Fit orthogonalized offset residual calibrators
-    cal_bidir = ConditionalResidualCalibrator(l2_reg=0.05, n_bins=15).fit(p_cal, zb_cal, y_cal)
-    cal_unidir = ConditionalResidualCalibrator(l2_reg=0.05, n_bins=15).fit(p_cal, zu_cal, y_cal)
+    # Fit orthogonalized offset residual calibrators (with exact Radon-Nikodym quadrature)
+    cal_bidir = ConditionalResidualCalibrator(l2_reg=0.01, n_bins=20).fit(p_cal, zb_cal, y_cal)
+    cal_unidir = ConditionalResidualCalibrator(l2_reg=0.01, n_bins=20).fit(p_cal, zu_cal, y_cal)
     dist_bidir = cal_bidir.get_verifier_distribution(has_evidence=0)
     dist_unidir = cal_unidir.get_verifier_distribution(has_evidence=0)
 
@@ -280,9 +341,10 @@ def evaluate_experiment(
             lsets = _legal_sets(m, min_size)
             return ClosedSetBelief.from_trajectories(
                 it["atom_keys"], it["traj_sets"], lsets,
-                weights=it["traj_weights"], gamma_set=g_set, gamma_marg=g_marg, gamma_size=g_size,
+                weights=it["traj_weights"],
+                gamma_set=g_set, gamma_marg=g_marg, gamma_size=g_size, gamma_bias=g_bias,
             )
-        raw_p_s = np.clip((it["raw_p"] * k_base + 0.25) / (k_base + 1.0), 1e-4, 1.0 - 1e-4)
+        raw_p_s = open_base_p_vec(it)
         cal_p = cal_bidir.predict_prior_prob(raw_p_s)
         return OpenSetBelief(it["atom_keys"], cal_p)
 
@@ -315,11 +377,7 @@ def evaluate_experiment(
             u_strong_cal.append(u_sevra_cal[-1])
 
         # Record single-atom probe outcome for Direct-2Head-MLP baseline (matching calibration scale!)
-        init_p_cal_item = (
-            b0.all_marginals()
-            if is_closed
-            else np.clip((it["raw_p"] * k_base + 0.25) / (k_base + 1.0), 1e-4, 1.0 - 1e-4)
-        )
+        init_p_cal_item = b0.all_marginals() if is_closed else open_base_p_vec(it)
         for v, arow in enumerate(it["atom_rows"]):
             pv = b0.marginal(v)
             lr = cal_bidir.predict_lr(float(init_p_cal_item[v]), float(arow["z_bidir"]))
@@ -349,34 +407,50 @@ def evaluate_experiment(
         np.asarray(X_atom_2h, dtype=np.float64), np.asarray(delta_atom_2h, dtype=np.float64)
     )
 
-    # Auto-calibrate Pareto cost_eta operating points strictly on DEV (never touching test!)
-    # Computes exact Stage-1 amortized batch EVOI distribution on DEV so LowCost (~25% trig),
-    # Balanced (~55% trig), and HighAcc (~85%-100% trig) span the real Pareto frontier cleanly!
+    def _latency_cost_ratio(arows: list[dict[str, Any]]) -> float:
+        """Real hardware KV-Cache amortized cost ratio: c_suffix / c_prefill = mean(sf_ms) / pf_ms."""
+        if not arows:
+            return 0.25
+        pf_ms = float(arows[0].get("prefill_ms", 0.0))
+        mean_sf_ms = float(np.mean([float(a.get("suffix_ms", 0.0)) for a in arows]))
+        if pf_ms > 1e-3 and mean_sf_ms > 0.0:
+            return float(np.clip(mean_sf_ms / pf_ms, 0.02, 2.0))
+        pf_tok = float(arows[0].get("prefill_tokens", 1.0))
+        mean_sf_tok = float(np.mean([float(a.get("suffix_tokens", 30.0)) for a in arows]))
+        return float(np.clip(mean_sf_tok / max(pf_tok, 1.0), 0.02, 2.0))
+
+    # Auto-calibrate exact Stage-1 break-even cost_eta operating points strictly on DEV!
+    # Exact break-even threshold for query x:
+    #   eta*(x) = max_{1 <= k <= max_steps} [ sum_{j=1}^k rho^(j-1) EVOI_(j)(b0) / (1.0 + k * c_sf) ]
     dev_stage1_vals = []
     probe_ctrl_tmp = StructVOIController(risk_lambda=0.15, cost_eta=0.0, max_steps=max_steps, k_min=min_size)
+    rho = probe_ctrl_tmp.batch_discount_rho
     for it in dev_items:
         arows = it["atom_rows"]
         if not arows:
             continue
         b0 = build_initial_belief(it)
-        pf_tok = float(arows[0]["prefill_tokens"])
-        sf_tok = float(np.mean([a["suffix_tokens"] for a in arows]))
-        c_sf = sf_tok / max(pf_tok, 1.0)
-        evois = [probe_ctrl_tmp._compute_atom_evoi(b0, v, dist_bidir) for v in range(len(arows))]
-        net_val, k_plan = probe_ctrl_tmp.stage1_amortized_net_value(evois, cost_prefill=0.0, cost_suffix=0.0)
-        if k_plan > 0 and net_val > 0:
-            # Break-even eta = cum_evoi / (1.0 + k_plan * c_sf)
-            dev_stage1_vals.append(net_val / (1.0 + k_plan * c_sf))
-        else:
-            dev_stage1_vals.append(0.0)
+        c_sf = _latency_cost_ratio(arows)
+        evois = sorted(
+            probe_ctrl_tmp._compute_pool_evois(b0, list(range(len(arows))), lambda v, b: dist_bidir),
+            reverse=True,
+        )[:max_steps]
+        cum_val, disc, best_eta = 0.0, 1.0, 0.0
+        for k, ek in enumerate(evois, start=1):
+            if ek <= 0.0:
+                break
+            cum_val += disc * ek
+            disc *= rho
+            best_eta = max(best_eta, cum_val / (1.0 + k * c_sf))
+        dev_stage1_vals.append(best_eta)
 
     pos_etas = [x for x in dev_stage1_vals if x > 1e-9]
     if pos_etas:
-        eta_high = 0.0
+        eta_high = float(np.quantile(pos_etas, 0.08))
         eta_bal = float(np.quantile(pos_etas, 0.45))
         eta_low = float(np.quantile(pos_etas, 0.75))
     else:
-        eta_high, eta_bal, eta_low = 0.0, 0.005, 0.02
+        eta_high, eta_bal, eta_low = 1e-4, 0.005, 0.02
 
     def run_all_methods_on_split(items: list[dict[str, Any]], rng_seed: int) -> dict[str, dict[str, list[Any]]]:
         rng = np.random.default_rng(rng_seed)
@@ -392,7 +466,11 @@ def evaluate_experiment(
         all_names = [
             "Greedy", "SC@1", "SC@3", "SC@5", "SC@10", "SC@20",
             "CISC", "CW-Set-MBR", "Calibrated-Base",
-            "Random-Atom", "Max-Entropy-Atom", "Disagreement-Only", "Direct-2Head-MLP",
+            "Random-Atom", "Max-Entropy-Atom", "Disagreement-Only",
+            "Random-Atom-LatMatched", "Max-Entropy-LatMatched",
+            "Max-Entropy-Atom-HighB", "Max-Entropy-LatMatched-HighB",
+            "Diag-MaxEnt-w-VOIGate",
+            "Direct-2Head-MLP",
             "SEVRA-Always", "SEVRA-Gated", "Cheap-Check-Active",
         ]
         if has_strong:
@@ -405,10 +483,94 @@ def evaluate_experiment(
         for nm in all_names:
             init_m(nm)
 
-        ctrl_hi = StructVOIController(risk_lambda=0.0, cost_eta=eta_high, max_steps=max_steps, k_min=min_size)
+        ctrl_hi = StructVOIController(risk_lambda=0.05, cost_eta=eta_high, max_steps=max_steps, k_min=min_size)
         ctrl_bal = StructVOIController(risk_lambda=0.15, cost_eta=eta_bal, max_steps=max_steps, k_min=min_size)
         ctrl_low = StructVOIController(risk_lambda=0.25, cost_eta=eta_low, max_steps=max_steps, k_min=min_size)
         ctrl_step1 = StructVOIController(risk_lambda=0.15, cost_eta=eta_bal, max_steps=1, k_min=min_size)
+
+        # Precompute per-item initial beliefs & atom metadata for fair dataset-level global budget baselines
+        item_b0s = [build_initial_belief(it) for it in items]
+        item_init_p_cals = [
+            (b0.all_marginals() if is_closed else open_base_p_vec(it))
+            for it, b0 in zip(items, item_b0s)
+        ]
+
+        # Pass 1: Run StructVOI (to measure exact total dataset atom & GPU latency budgets B_bal & B_hi)
+        voi_hi_res = []
+        voi_bal_res = []
+        lat_total_bal = 0.0
+        lat_total_hi = 0.0
+        for idx, it in enumerate(items):
+            arows = it["atom_rows"]
+            b0 = item_b0s[idx]
+            ip = item_init_p_cals[idx]
+            c_sf = _latency_cost_ratio(arows)
+
+            def _p_lr(v: int, _b: Any, _ar=arows, _ip=ip) -> float:
+                return cal_bidir.predict_lr(float(_ip[v]), float(_ar[v]["z_bidir"]))
+
+            r_hi = ctrl_hi.run(b0, _p_lr, lambda v, b: dist_bidir, cost_prefill=1.0, cost_suffix=c_sf)
+            r_bal = ctrl_bal.run(b0, _p_lr, lambda v, b: dist_bidir, cost_prefill=1.0, cost_suffix=c_sf)
+            voi_hi_res.append(r_hi)
+            voi_bal_res.append(r_bal)
+            if r_bal.queried_atoms and arows:
+                lat_total_bal += float(arows[0]["prefill_ms"]) + sum(float(arows[v]["suffix_ms"]) for v in r_bal.queried_atoms)
+            if r_hi.queried_atoms and arows:
+                lat_total_hi += float(arows[0]["prefill_ms"]) + sum(float(arows[v]["suffix_ms"]) for v in r_hi.queried_atoms)
+
+        # Fair Dataset-Level Global Budget Allocation for Random / Max-Entropy / Disagreement
+        # Both (a) Atom-Budget-Matched AND (b) Wall-Clock GPU Latency-Matched (exact KV-Cache cost)!
+        b_total_bal = sum(len(res.queried_atoms) for res in voi_bal_res)
+        b_total_hi = sum(len(res.queried_atoms) for res in voi_hi_res)
+
+        all_pairs: list[tuple[int, int]] = []
+        ent_scores: list[float] = []
+        dis_scores: list[float] = []
+        for idx, it in enumerate(items):
+            b0 = item_b0s[idx]
+            raw_p = it["raw_p"]
+            for v in range(len(it["atom_rows"])):
+                all_pairs.append((idx, v))
+                pv = float(np.clip(b0.marginal(v), 1e-9, 1.0 - 1e-9))
+                ent_scores.append(-(pv * np.log(pv) + (1.0 - pv) * np.log(1.0 - pv)))
+                rp = float(raw_p[v]) if v < len(raw_p) else 0.0
+                dis_scores.append(4.0 * rp * (1.0 - rp))
+
+        def _alloc_global_atoms(order_indices: Sequence[int], total_b: int) -> list[list[int]]:
+            per_q: list[list[int]] = [[] for _ in range(len(items))]
+            for flat_i in order_indices[: min(total_b, len(all_pairs))]:
+                qi, vi = all_pairs[int(flat_i)]
+                per_q[qi].append(vi)
+            return per_q
+
+        def _alloc_global_latency(order_indices: Sequence[int], total_ms: float) -> list[list[int]]:
+            per_q: list[list[int]] = [[] for _ in range(len(items))]
+            spent_ms = 0.0
+            for flat_i in order_indices:
+                qi, vi = all_pairs[int(flat_i)]
+                ar = items[qi]["atom_rows"]
+                inc_ms = (float(ar[0]["prefill_ms"]) if not per_q[qi] else 0.0) + float(ar[vi]["suffix_ms"])
+                if spent_ms + inc_ms > total_ms and spent_ms > 0.0:
+                    continue
+                per_q[qi].append(vi)
+                spent_ms += inc_ms
+                if spent_ms >= total_ms:
+                    break
+            return per_q
+
+        n_pairs = len(all_pairs)
+        rand_perm = rng.permutation(n_pairs) if n_pairs > 0 else np.array([], dtype=int)
+        tie_eps = rng.uniform(0.0, 1e-9, size=n_pairs) if n_pairs > 0 else np.array([])
+        ent_order = np.argsort(-(np.asarray(ent_scores) + tie_eps)) if n_pairs > 0 else np.array([], dtype=int)
+        dis_order = np.argsort(-(np.asarray(dis_scores) + tie_eps)) if n_pairs > 0 else np.array([], dtype=int)
+
+        fair_rand_plan = _alloc_global_atoms(rand_perm, b_total_bal)
+        fair_ent_bal_plan = _alloc_global_atoms(ent_order, b_total_bal)
+        fair_ent_hi_plan = _alloc_global_atoms(ent_order, b_total_hi)
+        fair_dis_plan = _alloc_global_atoms(dis_order, b_total_bal)
+        fair_rand_lat_plan = _alloc_global_latency(rand_perm, lat_total_bal)
+        fair_ent_lat_bal_plan = _alloc_global_latency(ent_order, lat_total_bal)
+        fair_ent_lat_hi_plan = _alloc_global_latency(ent_order, lat_total_hi)
 
         X_q = np.vstack([it["q_feat"] for it in items]) if items else np.zeros((0, 7))
         sevra_trig_mask = sevra_gate.should_verify(X_q) if len(items) else np.array([], dtype=bool)
@@ -426,10 +588,9 @@ def evaluate_experiment(
             # Measure actual prefill & per-atom suffix latency/tokens from real GPU probe logs
             pf_tok = float(arows[0]["prefill_tokens"]) if arows else 0.0
             pf_ms = float(arows[0]["prefill_ms"]) if arows else 0.0
-            mean_sf_tok = float(np.mean([a["suffix_tokens"] for a in arows])) if arows else 30.0
-            # Normalized cost ratio for KV-Cache two-stage controller: prefill=1.0, suffix=sf_tok/pf_tok
+            # Real GPU latency cost ratio for KV-Cache two-stage controller
             c_prefill = 1.0
-            c_suffix = float(mean_sf_tok / max(pf_tok, 1.0))
+            c_suffix = _latency_cost_ratio(arows)
 
             def record(name: str, pred: list[str], trig: bool, n_at: int, epf: float, esf: float, edec: float, elat: float) -> None:
                 mrec = methods[name]
@@ -468,11 +629,7 @@ def evaluate_experiment(
             record("Calibrated-Base", a0_items, False, 0, bp, 0.0, bd, bl)
 
             # Probe helper functions (using exact same initial conditioning scale as calibration!)
-            init_p_for_cal = (
-                b0.all_marginals()
-                if is_closed
-                else np.clip((it["raw_p"] * k_base + 0.25) / (k_base + 1.0), 1e-4, 1.0 - 1e-4)
-            )
+            init_p_for_cal = item_init_p_cals[idx]
 
             def probe_bidir_lr(v: int, _b: Any, _ar=arows, _ip=init_p_for_cal) -> float:
                 return cal_bidir.predict_lr(float(_ip[v]), float(_ar[v]["z_bidir"]))
@@ -491,10 +648,16 @@ def evaluate_experiment(
                 lat_t = pf_ms + float(sum(arows[v]["suffix_ms"] for v in queried))
                 return pf_tok, sf_t, dec_t, lat_t
 
-            # Ours: StructVOI at 3 Pareto points
+            # Ours: StructVOI at 3 Pareto points (reuse precomputed HighAcc/Balanced)
+            for nm, res in [
+                ("StructVOI-HighAcc", voi_hi_res[idx]),
+                ("StructVOI-Balanced", voi_bal_res[idx]),
+            ]:
+                pred = [akeys[i] for i in sorted(res.final_action)]
+                epf, esf, edec, elat = atom_cost_ledger(res.queried_atoms)
+                record(nm, pred, res.opened_prefix_cache, len(res.queried_atoms), epf, esf, edec, elat)
+
             for nm, ctrl in [
-                ("StructVOI-HighAcc", ctrl_hi),
-                ("StructVOI-Balanced", ctrl_bal),
                 ("StructVOI-LowCost", ctrl_low),
                 ("Abl-wo-KVCacheAmort-Step1", ctrl_step1),
             ]:
@@ -503,17 +666,34 @@ def evaluate_experiment(
                 epf, esf, edec, elat = atom_cost_ledger(res.queried_atoms)
                 record(nm, pred, res.opened_prefix_cache, len(res.queried_atoms), epf, esf, edec, elat)
 
-            # Match budget for Layer 2 non-EVOI baselines to StructVOI-Balanced actual query count
-            matched_b = len(methods["StructVOI-Balanced"]["atoms"][-1:])  # get last count below
-            matched_b = int(methods["StructVOI-Balanced"]["atoms"][-1])
-            for nm, res_l2 in [
-                ("Random-Atom", random_atom_verifier(b0, probe_bidir_lr, budget=matched_b, rng=rng, k_min=min_size)),
-                ("Max-Entropy-Atom", max_entropy_atom_verifier(b0, probe_bidir_lr, budget=matched_b, k_min=min_size)),
-                ("Disagreement-Only", disagreement_only_verifier(b0, it["traj_sets"], probe_bidir_lr, budget=matched_b, k_min=min_size)),
+            # Fair Dataset-Level Global-Budget Layer 2 Baselines (Atom-Matched & Latency-Matched!)
+            for nm, q_atoms in [
+                ("Random-Atom", fair_rand_plan[idx]),
+                ("Max-Entropy-Atom", fair_ent_bal_plan[idx]),
+                ("Disagreement-Only", fair_dis_plan[idx]),
+                ("Random-Atom-LatMatched", fair_rand_lat_plan[idx]),
+                ("Max-Entropy-LatMatched", fair_ent_lat_bal_plan[idx]),
+                ("Max-Entropy-Atom-HighB", fair_ent_hi_plan[idx]),
+                ("Max-Entropy-LatMatched-HighB", fair_ent_lat_hi_plan[idx]),
             ]:
-                pred = [akeys[i] for i in sorted(res_l2.final_action)]
-                epf, esf, edec, elat = atom_cost_ledger(res_l2.queried_atoms)
-                record(nm, pred, len(res_l2.queried_atoms) > 0, len(res_l2.queried_atoms), epf, esf, edec, elat)
+                b_l2 = b0.copy()
+                for v in q_atoms:
+                    b_l2 = b_l2.update(v, probe_bidir_lr(v, b_l2))
+                a_l2 = decode_closed_set_map(b_l2)[0] if is_closed else decode_open_set_gfm(b_l2, k_min=min_size)[0]
+                epf, esf, edec, elat = atom_cost_ledger(q_atoms)
+                record(nm, [akeys[i] for i in sorted(a_l2)], len(q_atoms) > 0, len(q_atoms), epf, esf, edec, elat)
+
+            # Diagnostic Ablation: Max-Entropy WITH StructVOI's per-query gate (separates Query-Gate vs Atom-Selection!)
+            matched_b = int(methods["StructVOI-Balanced"]["atoms"][-1])
+            res_me_gate = max_entropy_atom_verifier(b0, probe_bidir_lr, budget=matched_b, k_min=min_size)
+            epf, esf, edec, elat = atom_cost_ledger(res_me_gate.queried_atoms)
+            record(
+                "Diag-MaxEnt-w-VOIGate",
+                [akeys[i] for i in sorted(res_me_gate.final_action)],
+                len(res_me_gate.queried_atoms) > 0,
+                len(res_me_gate.queried_atoms),
+                epf, esf, edec, elat,
+            )
 
             # Layer 2 Strong Ablation: Direct-2Head-MLP
             if arows:
@@ -704,13 +884,16 @@ def evaluate_experiment(
         u_final=voi_bal_scores,
     )
 
+    test_id_sha = hashlib.sha256("\n".join(it["id"] for it in test_items).encode("utf-8")).hexdigest()[:16]
     summary = {
         "benchmark": benchmark,
         "n_calib": len(calib_items),
         "n_dev": len(dev_items),
         "n_sealed_test": len(test_items),
+        "sealed_test_ids_sha256_16": test_id_sha,
         "calibration_diagnostics": {
-            "closed_prior_gammas": [g_set, g_marg, g_size],
+            "closed_prior_gammas": [g_set, g_marg, g_size, g_bias],
+            "open_retr_prior_w": [round(float(x), 5) for x in open_retr_prior_w] if use_open_retr_prior else None,
             "cal_bidir_wz": round(cal_bidir.wz_, 5),
             "cal_unidir_wz": round(cal_unidir.wz_, 5),
             "bidir_lr_range": [round(dist_bidir.lr_min, 4), round(dist_bidir.lr_max, 4)],
@@ -742,7 +925,8 @@ def main() -> None:
     parser.add_argument("--strong-jsonl", type=Path, default=None)
     parser.add_argument("--out-json", type=Path, required=True)
     parser.add_argument("--k-base", type=int, default=10)
-    parser.add_argument("--max-steps", type=int, default=3)
+    parser.add_argument("--max-steps", type=int, default=8)
+    parser.add_argument("--evidence-json", type=Path, default=None)
     args = parser.parse_args()
 
     res = evaluate_experiment(
@@ -754,6 +938,7 @@ def main() -> None:
         out_json=args.out_json,
         k_base=args.k_base,
         max_steps=args.max_steps,
+        evidence_json=args.evidence_json,
     )
     print(f"\n=== SEALED TEST SUMMARY ({args.benchmark}) ===", flush=True)
     print("Calibration:", res["calibration_diagnostics"], flush=True)
