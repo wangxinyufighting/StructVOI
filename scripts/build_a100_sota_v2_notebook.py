@@ -78,7 +78,7 @@ def main() -> None:
             "- **Cell 6 (全新未开封盲测 `[800:1600]`)**: `CMB-Multi 4B→14B` & `MultiRC 4B→Phi-4-14B`（SHA-256 独立测试集指纹验证零泄漏）"
         ),
         make_code_cell(
-            "# Cell 0: Check GPU (supports L4-24GB & A100-40/80GB), auto-install bitsandbytes on <=32GB, & mount Drive\n"
+            "# Cell 0: Check GPU (supports L4-24GB & A100-40/80GB), auto-install bitsandbytes on <=32GB (NO Drive auth needed!)\n"
             "import os, shutil, subprocess, sys, torch\n"
             "from pathlib import Path\n\n"
             "os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True'\n"
@@ -95,15 +95,10 @@ def main() -> None:
             "    print(f'[OK] bitsandbytes {bnb.__version__} ready! (<=4B stays pure BF16, 9B/14B uses NF4-BF16)')\n"
             "else:\n"
             "    print('[A100 MODE] All models (4B/9B/14B) will run in native pure BF16.')\n\n"
+            "# Save directly to local Colab disk (250GB+ free, zero Google Drive auth timeout!)\n"
             "SAVE_DIR = Path('/content/structvoi_sota_v2_results')\n"
-            "try:\n"
-            "    from google.colab import drive\n"
-            "    drive.mount('/content/drive', force_remount=False)\n"
-            "    SAVE_DIR = Path('/content/drive/MyDrive/structvoi_sota_v2_results')\n"
-            "    print(f'[OK] Google Drive mounted -> results auto-saved to {SAVE_DIR}')\n"
-            "except Exception as e:\n"
-            "    print(f'[INFO] Drive not mounted ({e}); saving locally to {SAVE_DIR}')\n"
             "SAVE_DIR.mkdir(parents=True, exist_ok=True)\n"
+            "print(f'[OK] Results will be saved to {SAVE_DIR} and auto-zipped for download in Cell 7.')\n"
         ),
         make_code_cell(
             f"# Cell 1: Deploy SHA-256 Clean-Room SOTA v2 code ({len(keep)} files) + 15 Theorem Tests + Splits + ChatML KV-Cache Equivalence Smoke Test\n"
