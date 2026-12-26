@@ -161,7 +161,7 @@ def main() -> None:
                 "mean_e2e_ms": m["mean_e2e_latency_ms"],
             })
 
-        # v4 vs v5 + ablations CSV
+        # v4 vs v5 + full fair ablations CSV (explicitly includes Diag-MaxEnt-w-VOIGate & MaxEnt-Atom-HighB!)
         s1_r = ds1["sealed_test_results"] if ds1 else {}
         cmp_rows.append({
             "track_tag": tag,
@@ -170,9 +170,11 @@ def main() -> None:
             "v4_bal": r4.get("StructVOI-Balanced", {}).get("score", ""),
             "v5_1step_bal": s1_r.get("StructVOI-Balanced", {}).get("score", ""),
             "v5_bal": r5["StructVOI-Balanced"]["score"],
+            "diag_maxent_w_voigate": r5.get("Diag-MaxEnt-w-VOIGate", {}).get("score", ""),
             "v4_high": r4.get("StructVOI-HighAcc", {}).get("score", ""),
             "v5_1step_high": s1_r.get("StructVOI-HighAcc", {}).get("score", ""),
             "v5_high": r5["StructVOI-HighAcc"]["score"],
+            "maxent_atom_highb": r5.get("Max-Entropy-Atom-HighB", {}).get("score", ""),
             "v5_wo_risk_decode_high": r5["Abl-wo-RiskAwareDecode-HighAcc"]["score"],
             "v4_high_w_to_r": r4.get("StructVOI-HighAcc", {}).get("w_to_r", ""),
             "v4_high_r_to_w": r4.get("StructVOI-HighAcc", {}).get("r_to_w", ""),
@@ -237,19 +239,25 @@ def main() -> None:
             "full_strong_e2e_ms": st["mean_e2e_latency_ms"] if st else "",
         })
 
-        # Calibration & adaptive step-1/2/3+ audit CSV
+        # Calibration & adaptive step-1/2/3+ audit CSV (full prior vs post ECE + L/M/H strata!)
         ca = d5["channel_calibration_audit"]
         sa = d5["adaptive_step_calibration_audit"]["buckets"]
         sg = d5["calibration_diagnostics"].get("seq_dev_gate") or {}
+        strata = ca.get("prior_strata") or []
         cal_rows.append({
             "track_tag": tag,
             "track_label": label,
             "n_atoms_eval": ca["n"],
+            "prior_slope_beta": d5["calibration_diagnostics"].get("cal_prior_slope_beta", 1.0),
             "prior_nll": round(ca["prior_nll"], 5),
             "post_nll": round(ca["post_nll"], 5),
+            "prior_ece": round(ca["prior_ece"], 5),
             "post_ece": round(ca["post_ece"], 5),
             "lr_auc": round(ca["lr_auc"], 5),
             "emp_E_P0_lr": round(ca["empirical_E_P0_lr"], 5),
+            "emp_E_P0_low": round(strata[0]["empirical_E_P0_lr"], 4) if len(strata) >= 1 else "",
+            "emp_E_P0_mid": round(strata[1]["empirical_E_P0_lr"], 4) if len(strata) >= 2 else "",
+            "emp_E_P0_high": round(strata[2]["empirical_E_P0_lr"], 4) if len(strata) >= 3 else "",
             "quadrature_bin_max_rel_err": ca["quadrature_bin_max_rel_discrepancy"],
             "dev_seq_gate_activated": sg.get("activated", False),
             "dev_seq_gate_n_steps": sg.get("dev_n_steps", 0),
@@ -309,28 +317,28 @@ def main() -> None:
         "% Requires: \\usepackage{booktabs,multirow}",
         "",
         "% ==========================================================================",
-        "% Table V5-1: v4 vs. v5 Head-to-Head & Exact-2Step / Risk-Aware Ablations",
+        "% Table V5-1: v4 vs. v5 Head-to-Head & Same-Gate Max-Entropy / Lookahead Ablations",
         "% ==========================================================================",
         r"\begin{table*}[t]",
         r"\centering",
         r"\small",
-        r"\caption{StructVOI v4 vs.\ v5 sealed-test evaluation across 15 cached GPU server tracks (EM for closed-set, Set-F1 for PTM-Single). \texttt{v5-1Step} replaces exact 2-step lookahead with Eq.~(9) discounted 1-step lookahead; \texttt{wo-RiskDec} replaces the penalty-aware decoder with ordinary MAP/GFM.}",
+        r"\caption{StructVOI v4 vs.\ v5 evaluation across 15 cached GPU server tracks (EM for closed-set, Set-F1 for PTM-Single), explicitly reporting same-gate \texttt{Diag-ME+VOIGate} (matched Stage-1 gate and atom count) and \texttt{MaxEnt-HiB} alongside \texttt{1Step-Bal} and \texttt{wo-RiskDec}.}",
         r"\label{tab:v5_head_to_head}",
-        r"\begin{tabular}{lrrrrrrrrcc}",
+        r"\begin{tabular}{lrrrrrrrrrc}",
         r"\toprule",
-        r"Track & Base & v4-Bal & 1Step-Bal & \textbf{v5-Bal} & v4-Hi & 1Step-Hi & \textbf{v5-Hi} & wo-RiskDec & v4 W/R & \textbf{v5 W/R} \\",
+        r"Track & Base & v4-Bal & 1Step-Bal & \textbf{v5-Bal} & Diag-ME & v4-Hi & \textbf{v5-Hi} & MaxEnt-HiB & wo-RiskDec & \textbf{v5 W/R} \\",
         r"\midrule",
     ]
     for r in cmp_rows:
         v4b = _p(r["v4_bal"]) if r["v4_bal"] != "" else "--"
         s1b = _p(r["v5_1step_bal"]) if r["v5_1step_bal"] != "" else "--"
+        dme = _p(r["diag_maxent_w_voigate"]) if r["diag_maxent_w_voigate"] != "" else "--"
         v4h = _p(r["v4_high"]) if r["v4_high"] != "" else "--"
-        s1h = _p(r["v5_1step_high"]) if r["v5_1step_high"] != "" else "--"
-        wr4 = f"{r['v4_high_w_to_r']}/{r['v4_high_r_to_w']}" if r["v4_high_w_to_r"] != "" else "--"
+        mhb = _p(r["maxent_atom_highb"]) if r["maxent_atom_highb"] != "" else "--"
         wr5 = f"{r['v5_high_w_to_r']}/{r['v5_high_r_to_w']}"
         tex.append(
-            f"{_tex_esc(r['track_label'])} & {_p(r['cal_base'])} & {v4b} & {s1b} & \\textbf{{{_p(r['v5_bal'])}}} "
-            f"& {v4h} & {s1h} & \\textbf{{{_p(r['v5_high'])}}} & {_p(r['v5_wo_risk_decode_high'])} & {wr4} & \\textbf{{{wr5}}} \\\\"
+            f"{_tex_esc(r['track_label'])} & {_p(r['cal_base'])} & {v4b} & {s1b} & \\textbf{{{_p(r['v5_bal'])}}} & {dme} "
+            f"& {v4h} & \\textbf{{{_p(r['v5_high'])}}} & {mhb} & {_p(r['v5_wo_risk_decode_high'])} & \\textbf{{{wr5}}} \\\\"
         )
     tex += [
         r"\bottomrule",
@@ -370,7 +378,7 @@ def main() -> None:
         r"\begin{table*}[t]",
         r"\centering",
         r"\small",
-        r"\caption{Realized latency breakdown (ms/query) and exact same-sequence cached vs.\ uncached KV-cache ablation (holding the queried atom sequence identical). \texttt{E2E = Base 10-Draft + CPU Ctrl + Verifier GPU}.}",
+        r"\caption{Realized latency breakdown (ms/query) and same-sequence cached vs.\ uncached KV-cache ablation (holding the queried atom sequence identical; analytical prefill bound $2\cdot\text{pf}+\text{sf}$ where GPU \texttt{uncached\_ms} was not logged). \texttt{E2E = Base 10-Draft + CPU Ctrl + Verifier GPU}.}",
         r"\label{tab:v5_latency_cache}",
         r"\begin{tabular}{lrrrrrrrrr}",
         r"\toprule",
@@ -396,17 +404,18 @@ def main() -> None:
         r"\begin{table*}[t]",
         r"\centering",
         r"\small",
-        r"\caption{Held-out sealed-test verifier channel calibration and adaptive multi-step (Steps 1, 2, 3+) audit under continuous martingale LR alignment.}",
+        r"\caption{Held-out verifier channel calibration (including Prior vs.\ Post ECE and prior-stratified $\widehat{\mathbb{E}}_{P_0}[\hat{\ell}]$ across Low/Mid/High tertiles) and adaptive multi-step (Steps 1, 2, 3+) audit.}",
         r"\label{tab:v5_calibration_audit}",
-        r"\begin{tabular}{lrrrrrrr}",
+        r"\begin{tabular}{lrrrrrrrr}",
         r"\toprule",
-        r"Track & Prior$\to$Post NLL & ECE & $\widehat{\mathbb{E}}_{P_0}[\hat{\ell}]$ & Bin Rel.\ Err & Step-1 NLL (ECE) & Step-2 NLL (ECE) & Step-3+ NLL (ECE) \\",
+        r"Track & $\beta_p$ & Prior$\to$Post NLL & Prior$\to$Post ECE & $\widehat{\mathbb{E}}_{P_0}[\hat{\ell}]$ (L/M/H) & Step-1 NLL (ECE) & Step-2 NLL (ECE) & Step-3+ NLL (ECE) \\",
         r"\midrule",
     ]
     for r in cal_rows:
+        lmh = f"{r['emp_E_P0_low']:.2f}/{r['emp_E_P0_mid']:.2f}/{r['emp_E_P0_high']:.2f}" if r["emp_E_P0_low"] != "" else f"{r['emp_E_P0_lr']:.2f}"
         tex.append(
-            f"{_tex_esc(r['track_label'])} & {r['prior_nll']:.3f}$\\to${r['post_nll']:.3f} & {r['post_ece']:.3f} "
-            f"& {r['emp_E_P0_lr']:.3f} & {r['quadrature_bin_max_rel_err']:.1e} "
+            f"{_tex_esc(r['track_label'])} & {r['prior_slope_beta']:.2f} & {r['prior_nll']:.3f}$\\to${r['post_nll']:.3f} "
+            f"& {r['prior_ece']:.3f}$\\to${r['post_ece']:.3f} & {lmh} "
             f"& {r['step1_post_nll']:.3f} ({r['step1_post_ece']:.3f}) "
             f"& {r['step2_post_nll']:.3f} ({r['step2_post_ece']:.3f}) "
             f"& {r['step3p_post_nll']:.3f} ({r['step3p_post_ece']:.3f}) \\\\"

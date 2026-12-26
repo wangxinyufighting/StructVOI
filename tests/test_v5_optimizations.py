@@ -438,3 +438,128 @@ def test_two_draft_oracle_budget_oracle_harmful_flips_and_abstention() -> None:
     )
     assert abs(curve[0]["realized_utility_accepted"] - 0.5) < 1e-12
     assert abs(curve[1]["realized_utility_accepted"] - 1.0) < 1e-12
+
+
+def test_noncollapsible_prior_slope_fixes_jensen_tilt_and_preserves_echo_collapse() -> None:
+    """Verify Upgrade A: free beta_p >= 1 fixes logistic non-collapsibility distortion while preserving echo collapse."""
+    rng = np.random.default_rng(20261227)
+    n_cal, n_te = 4000, 4000
+
+    # DGP where marginal prior P(Y=1 | p) == p is well-calibrated, and conditional signal z is strong:
+    # Under logit P(Y=1 | p, z) = beta_true * logit(p) + 2.2 * z, beta_true > 1 restores marginal calibration!
+    def sample_dgp(n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        lp_true = rng.normal(0.0, 1.6, size=n)
+        z = rng.normal(0.0, 1.0, size=n)
+        # True conditional model with strong verifier signal w_z = 2.2
+        w_z = 2.2
+        beta_true = float(np.sqrt(1.0 + (np.pi / 8.0) * (w_z ** 2)))  # ~ 1.70
+        y = rng.binomial(1, 1.0 / (1.0 + np.exp(-(beta_true * lp_true + w_z * z))))
+        p_marg = 1.0 / (1.0 + np.exp(-lp_true))  # Calibrated marginal prior!
+        return p_marg, z, y
+
+    p_c, z_c, y_c = sample_dgp(n_cal)
+    p_t, z_t, y_t = sample_dgp(n_te)
+
+    cal_fixed = ConditionalResidualCalibrator(
+        l2_reg=0.01, use_exact_prior_offset=True, enforce_martingale_lr=True, fit_noncollapsible_prior_slope=False
+    ).fit(p_c, z_c, y_c)
+    cal_nc = ConditionalResidualCalibrator(
+        l2_reg=0.01, use_exact_prior_offset=True, enforce_martingale_lr=True, fit_noncollapsible_prior_slope=True, n_prior_strata=3
+    ).fit(p_c, z_c, y_c)
+
+    assert cal_nc.prior_slope_beta_ > 1.35, f"Expected beta_p > 1.35, got {cal_nc.prior_slope_beta_}"
+    aud_fixed = cal_fixed.audit_calibration(p_t, z_t, y_t, use_raw_p_as_prior=True)
+    aud_nc = cal_nc.audit_calibration(p_t, z_t, y_t, use_raw_p_as_prior=True)
+    assert aud_nc["post_nll"] < aud_fixed["post_nll"] - 0.01
+    assert aud_nc["post_ece"] < aud_fixed["post_ece"] - 0.01
+    # High-prior stratum E_P0[LR] must no longer collapse << 1
+    high_fixed = aud_fixed["prior_strata"][-1]["empirical_E_P0_lr"]
+    high_nc = aud_nc["prior_strata"][-1]["empirical_E_P0_lr"]
+    assert abs(high_nc - 1.0) < abs(high_fixed - 1.0)
+
+    # Echo-chamber collapse guarantee: zero orthogonal signal => delta_beta_p == 0 and uninformative dist!
+    z_echo = 0.9 * np.log(p_c / (1.0 - p_c)) + rng.normal(0.0, 1.0, size=n_cal)
+    y_echo = rng.binomial(1, p_c)
+    cal_echo = ConditionalResidualCalibrator(
+        l2_reg=0.05, use_exact_prior_offset=True, fit_noncollapsible_prior_slope=True
+    ).fit(p_c, z_echo, y_echo)
+    assert cal_echo.wz_ < 0.05
+    if cal_echo.wz_ < 1e-3:
+        assert cal_echo.delta_beta_p_ == 0.0
+
+
+def test_exact_fbeta_evoi_matches_2_to_m_bruteforce_for_asymmetric_beta_and_lambda() -> None:
+    """Verify exact Set-F_beta decoder & EVOI match 2^m brute force to <1e-11 for beta=0.5, 2.0 and lambda>=0."""
+    m = 5
+    marginals = np.array([0.82, 0.58, 0.41, 0.25, 0.14], dtype=np.float64)
+    dist = VerifierDistribution.from_gaussian_scores(mu1=1.3, sigma1=1.0, mu0=-1.1, sigma0=1.0, n_bins=9)
+    all_sets = [
+        frozenset(i for i in range(m) if (mask & (1 << i)))
+        for mask in range(1, 1 << m)
+    ]
+
+    def exact_fbeta(a: frozenset[int], y: frozenset[int], beta: float) -> float:
+        if not a and not y:
+            return 1.0
+        if not a or not y:
+            return 0.0
+        b2 = beta * beta
+        return (1.0 + b2) * len(a & y) / (b2 * len(y) + len(a))
+
+    def brute_u_risk(marg: np.ndarray, a: frozenset[int], anc: frozenset[int], beta: float, rl: float) -> float:
+        pen = rl * (1.0 - exact_fbeta(a, anc, beta))
+        tot = 0.0
+        for mask in range(1 << m):
+            prob = 1.0
+            y = frozenset(i for i in range(m) if (mask & (1 << i)))
+            for i in range(m):
+                prob *= marg[i] if i in y else (1.0 - marg[i])
+            tot += prob * (exact_fbeta(a, y, beta) - pen * exact_fbeta(anc, y, beta))
+        return tot
+
+    for beta in (0.5, 2.0):
+        belief = OpenSetBelief([f"h{i}" for i in range(m)], marginals, f_beta=beta)
+        anc, _ = decode_open_set_gfm(belief, k_min=1)
+        for rl in (0.0, 0.20):
+            dec_a, dec_u, _ = decode_open_set_gfm_risk_adjusted(belief, anchor_action=anc, risk_lambda=rl, k_min=1)
+            bf_prior = max(brute_u_risk(marginals, a, anc, beta, rl) for a in all_sets)
+            assert abs(dec_u - bf_prior) < 1e-11
+
+            batch_e = exact_f1_evoi_batch(belief, list(range(m)), [dist] * m, risk_lambda=rl, k_min=1, anchor_action=anc)
+            for v in range(m):
+                p_v = marginals[v]
+                exp_post = 0.0
+                for b in range(dist.num_bins):
+                    pz = p_v * dist.w1[b] + (1.0 - p_v) * dist.w0[b]
+                    if pz <= 0:
+                        continue
+                    b_post = belief.update(v, float(dist.lr[b]))
+                    exp_post += pz * max(brute_u_risk(b_post.marginals, a, anc, beta, rl) for a in all_sets)
+                bf_evoi = max(0.0, exp_post - bf_prior)
+                sc_evoi = exact_f1_evoi(belief, v, dist, risk_lambda=rl, k_min=1, anchor_action=anc)
+                assert abs(sc_evoi - bf_evoi) < 1e-11
+                assert abs(batch_e[v] - bf_evoi) < 1e-11
+
+
+def test_heterogeneous_atom_suffix_costs_selects_higher_net_value_atom() -> None:
+    """Verify StructVOIController optimizes exact EVOI(v) - eta * c_v under heterogeneous per-atom costs."""
+    legal = _all_legal_sets(3, min_size=1)
+    # Atoms 0 and 1 have IDENTICAL symmetric belief & EVOI, but atom 1 costs 10x less to verify!
+    probs = np.zeros(len(legal))
+    probs[legal.index(frozenset({0}))] = 0.45
+    probs[legal.index(frozenset({1}))] = 0.45
+    probs[legal.index(frozenset({2}))] = 0.10
+    belief = ClosedSetBelief(["A", "B", "C"], legal, probs)
+    dist = VerifierDistribution.from_binary_channel(tpr=0.85, fpr=0.15)
+    ctrl = StructVOIController(risk_lambda=0.0, cost_eta=0.10, max_steps=1)
+    res = ctrl.run(
+        belief,
+        probe_lr_fn=lambda v, b: float(dist.lr[1]),
+        verifier_dist_fn=lambda v, b: dist,
+        cost_prefill=0.0,
+        cost_suffix=0.5,
+        atom_suffix_costs=[1.0, 0.1, 1.0],
+    )
+    assert res.opened_prefix_cache
+    assert res.queried_atoms == [1]
+    assert abs(res.suffix_cost_paid - 0.1) < 1e-12

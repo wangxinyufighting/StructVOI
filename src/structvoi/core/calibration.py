@@ -277,6 +277,8 @@ class ConditionalResidualCalibrator:
         bin_estimation_mode: Literal["model_rn", "empirical_rn"] = "model_rn",
         n_prior_strata: int = 1,
         strata_shrink_n: float = 100.0,
+        fit_noncollapsible_prior_slope: bool = True,
+        l2_prior_slope: float = 0.02,
     ) -> None:
         self.l2_reg = float(l2_reg)
         self.n_bins = int(n_bins)
@@ -287,11 +289,14 @@ class ConditionalResidualCalibrator:
         self.bin_estimation_mode = bin_estimation_mode
         self.n_prior_strata = max(1, int(n_prior_strata))
         self.strata_shrink_n = float(strata_shrink_n)
+        self.fit_noncollapsible_prior_slope = bool(fit_noncollapsible_prior_slope)
+        self.l2_prior_slope = float(l2_prior_slope)
 
         self.prior_params_: np.ndarray | None = None
         self.ortho_params_: np.ndarray | None = None
         self.ortho_exc_params_: np.ndarray | None = None
         self.post_params_: np.ndarray | None = None
+        self.delta_beta_p_: float = 0.0
         self.martingale_shift_no_ev_: float = 0.0
         self.martingale_shift_with_ev_: float = 0.0
         self.use_bilateral_: bool = False
@@ -306,29 +311,37 @@ class ConditionalResidualCalibrator:
     def _fit_logistic(
         X: np.ndarray,
         y: np.ndarray,
-        l2_reg: float,
+        l2_reg: float | np.ndarray,
         offset: np.ndarray | None = None,
         nonneg_cols: Sequence[int] = (),
+        col_bounds: dict[int, tuple[float | None, float | None]] | None = None,
     ) -> np.ndarray:
         n, d = X.shape
         off = np.zeros(n, dtype=np.float64) if offset is None else np.asarray(offset, dtype=np.float64)
+        if np.ndim(l2_reg) == 0:
+            reg_vec = np.full(d, float(l2_reg), dtype=np.float64)
+            reg_vec[0] = 0.0
+        else:
+            reg_vec = np.asarray(l2_reg, dtype=np.float64).copy()
+            reg_vec[0] = 0.0
 
         def loss_and_grad(w: np.ndarray) -> tuple[float, np.ndarray]:
             logits = np.clip(off + X @ w, -30.0, 30.0)
             probs = sigmoid(logits)
-            reg_w = w.copy()
-            reg_w[0] = 0.0
             nll = -np.mean(
                 y * np.log(np.clip(probs, 1e-12, 1.0))
                 + (1.0 - y) * np.log(np.clip(1.0 - probs, 1e-12, 1.0))
             )
-            loss = float(nll + 0.5 * l2_reg * np.dot(reg_w, reg_w))
-            grad = (X.T @ (probs - y)) / n + l2_reg * reg_w
+            loss = float(nll + 0.5 * np.sum(reg_vec * w * w))
+            grad = (X.T @ (probs - y)) / n + reg_vec * w
             return loss, grad
 
-        bounds = [(None, None)] * d
+        bounds: list[tuple[float | None, float | None]] = [(None, None)] * d
         for col in nonneg_cols:
             bounds[col] = (0.0, None)
+        if col_bounds:
+            for col, bnd in col_bounds.items():
+                bounds[col] = bnd
 
         res = minimize(
             loss_and_grad,
@@ -358,6 +371,8 @@ class ConditionalResidualCalibrator:
         p_arr = np.atleast_1d(np.asarray(p_base, dtype=np.float64))
         z_arr = np.atleast_1d(np.asarray(z_probe, dtype=np.float64))
         lp = _logit(p_arr)
+        prior_off = self.prior_params_[0] + self.prior_params_[1] * lp
+        nc_term = self.delta_beta_p_ * prior_off
         z_perp = self._orthogonalize(lp, z_arr)
 
         if self.use_bilateral_:
@@ -376,11 +391,13 @@ class ConditionalResidualCalibrator:
                     + self.post_params_[2] * ze_perp
                     + self.post_params_[3] * ev * z_perp
                     + self.post_params_[4] * ev * ze_perp
+                    + nc_term
                 )
             return (
                 self.post_params_[0]
                 + self.post_params_[1] * z_perp
                 + self.post_params_[2] * ze_perp
+                + nc_term
             )
         if self.use_evidence_term_:
             ev = (
@@ -392,8 +409,9 @@ class ConditionalResidualCalibrator:
                 self.post_params_[0]
                 + self.post_params_[1] * z_perp
                 + self.post_params_[2] * ev * z_perp
+                + nc_term
             )
-        return self.post_params_[0] + self.post_params_[1] * z_perp
+        return self.post_params_[0] + self.post_params_[1] * z_perp + nc_term
 
     def fit(
         self,
@@ -448,9 +466,33 @@ class ConditionalResidualCalibrator:
                 X_res = np.column_stack([np.ones_like(z_perp), z_perp])
             nonneg = (1,) if self.enforce_nonneg_wz else ()
 
-        self.post_params_ = self._fit_logistic(
-            X_res, y, l2_reg=self.l2_reg, offset=prior_offset, nonneg_cols=nonneg
-        )
+        # 3. Fit residual logistic parameters with optional non-collapsibility de-attenuation
+        #    slope delta_beta_p = (beta_p - 1) >= 0. By Jensen's inequality on the logistic link,
+        #    adding informative signal z_perp with calibrated marginal prior requires beta_p >= 1
+        #    so E[P(Y=1|p,z)|p] == p and E_{P0}[LR|p] == 1 pointwise across prior strata.
+        if self.fit_noncollapsible_prior_slope:
+            X_fit = np.column_stack([X_res, prior_offset])
+            reg_vec = np.full(X_fit.shape[1], self.l2_reg, dtype=np.float64)
+            reg_vec[0] = 0.0
+            reg_vec[-1] = self.l2_prior_slope
+            col_bnds = {X_fit.shape[1] - 1: (0.0, 2.0)}
+            full_w = self._fit_logistic(
+                X_fit, y, l2_reg=reg_vec, offset=prior_offset, nonneg_cols=nonneg, col_bounds=col_bnds
+            )
+            self.post_params_ = full_w[:-1].copy()
+            self.delta_beta_p_ = float(full_w[-1])
+            # Exact Echo-Chamber Collapse guarantee: if verifier has zero orthogonal probe signal,
+            # disallow prior sharpening so an uninformative verifier produces LR == 1 identically.
+            if self.wz_ < 1e-3:
+                self.delta_beta_p_ = 0.0
+                self.post_params_ = self._fit_logistic(
+                    X_res, y, l2_reg=self.l2_reg, offset=prior_offset, nonneg_cols=nonneg
+                )
+        else:
+            self.delta_beta_p_ = 0.0
+            self.post_params_ = self._fit_logistic(
+                X_res, y, l2_reg=self.l2_reg, offset=prior_offset, nonneg_cols=nonneg
+            )
 
         # 4. Solve exact continuous martingale intercept shift delta* so E_{P0}[lr_cont] == 1
         self.martingale_shift_no_ev_ = 0.0
@@ -574,6 +616,11 @@ class ConditionalResidualCalibrator:
         if self.use_bilateral_:
             return float(self.post_params_[1] + self.post_params_[2])
         return float(self.post_params_[1])
+
+    @property
+    def prior_slope_beta_(self) -> float:
+        """Learned non-collapsibility conditional prior slope beta_p = 1 + delta_beta_p >= 1."""
+        return float(1.0 + self.delta_beta_p_)
 
     @property
     def bilateral_weights_(self) -> tuple[float, float] | None:

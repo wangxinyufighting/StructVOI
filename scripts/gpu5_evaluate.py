@@ -249,6 +249,9 @@ def evaluate_experiment(
     lookahead_mode: str = "exact_2step",
     export_cases_jsonl: Path | None = None,
     strong_samples_jsonl: Path | None = None,
+    fit_noncollapsible_prior_slope: bool = True,
+    n_prior_strata: int = 3,
+    eval_split: str = "sealed_test",
 ) -> dict[str, Any]:
     if seq_calibration_mode is None:
         seq_mode = "dev_gated" if use_sequential_tempering else "off"
@@ -416,20 +419,34 @@ def evaluate_experiment(
             ze_cal.append(s_exc_neg)
             y_cal.append(_atom_is_positive(benchmark, arow["atom_key"], it["gold"]))
 
-    # Fit orthogonalized offset residual calibrators (v5: exact prior-offset consistency on
-    # pre-calibrated ClosedSetBelief + exact continuous martingale LR alignment):
-    #   - cal_asym: calibrated asymmetric bilateral polarity (w_inc, w_exc >= 0) [PRIMARY]
-    #   - cal_sym:  fixed 50/50 symmetric bidirectional polarity [Ablation]
-    #   - cal_unidir: affirmative-only unidirectional polarity [Ablation]
+    # Fit orthogonalized offset residual calibrators:
+    #   - exact prior-offset consistency on pre-calibrated ClosedSetBelief
+    #   - non-collapsibility de-attenuation prior slope beta_p >= 1 (fixes Jensen tilt on E_P0[LR|p])
+    #   - exact continuous martingale LR alignment + prior-stratified (K=n_prior_strata) EVOI dists
     exact_off = bool(use_exact_prior_offset and is_closed)
     cal_asym = ConditionalResidualCalibrator(
-        l2_reg=0.01, n_bins=20, use_exact_prior_offset=exact_off, enforce_martingale_lr=True
+        l2_reg=0.01,
+        n_bins=20,
+        use_exact_prior_offset=exact_off,
+        enforce_martingale_lr=True,
+        fit_noncollapsible_prior_slope=fit_noncollapsible_prior_slope,
+        n_prior_strata=n_prior_strata,
     ).fit(p_cal, zu_cal, y_cal, z_exc_neg=ze_cal)
     cal_sym = ConditionalResidualCalibrator(
-        l2_reg=0.01, n_bins=20, use_exact_prior_offset=exact_off, enforce_martingale_lr=True
+        l2_reg=0.01,
+        n_bins=20,
+        use_exact_prior_offset=exact_off,
+        enforce_martingale_lr=True,
+        fit_noncollapsible_prior_slope=fit_noncollapsible_prior_slope,
+        n_prior_strata=n_prior_strata,
     ).fit(p_cal, zb_cal, y_cal)
     cal_unidir = ConditionalResidualCalibrator(
-        l2_reg=0.01, n_bins=20, use_exact_prior_offset=exact_off, enforce_martingale_lr=True
+        l2_reg=0.01,
+        n_bins=20,
+        use_exact_prior_offset=exact_off,
+        enforce_martingale_lr=True,
+        fit_noncollapsible_prior_slope=fit_noncollapsible_prior_slope,
+        n_prior_strata=n_prior_strata,
     ).fit(p_cal, zu_cal, y_cal)
     dist_bidir = cal_asym.get_verifier_distribution(has_evidence=0)
     dist_sym = cal_sym.get_verifier_distribution(has_evidence=0)
@@ -486,7 +503,12 @@ def evaluate_experiment(
                         ze_tr.append(se_i)
                         y_tr.append(_atom_is_positive(benchmark, ar_i["atom_key"], it_i["gold"]))
                 fold_cal = ConditionalResidualCalibrator(
-                    l2_reg=0.01, n_bins=20, use_exact_prior_offset=exact_off, enforce_martingale_lr=True
+                    l2_reg=0.01,
+                    n_bins=20,
+                    use_exact_prior_offset=exact_off,
+                    enforce_martingale_lr=True,
+                    fit_noncollapsible_prior_slope=fit_noncollapsible_prior_slope,
+                    n_prior_strata=n_prior_strata,
                 ).fit(p_tr, zu_tr, y_tr, z_exc_neg=ze_tr)
                 fold_dist = fold_cal.get_verifier_distribution(has_evidence=0)
                 fold_ctrl = StructVOIController(
@@ -732,6 +754,16 @@ def evaluate_experiment(
             "dev_score_diff": round(sc_diff, 5),
         })
 
+    def _atom_latency_cost_ratios(arows: list[dict[str, Any]]) -> list[float]:
+        """Exact per-atom KV-Cache suffix-to-prefill latency ratio: suffix_ms[v] / pf_ms."""
+        if not arows:
+            return []
+        pf_ms = float(arows[0].get("prefill_ms", 0.0))
+        if pf_ms > 1e-3 and all(float(a.get("suffix_ms", 0.0)) > 0.0 for a in arows):
+            return [float(np.clip(float(a["suffix_ms"]) / pf_ms, 0.02, 2.0)) for a in arows]
+        pf_tok = max(float(arows[0].get("prefill_tokens", 1.0)), 1.0)
+        return [float(np.clip(float(a.get("suffix_tokens", 30.0)) / pf_tok, 0.02, 2.0)) for a in arows]
+
     def _make_step_fns(
         arows_q: list[dict[str, Any]],
         init_p_q: np.ndarray,
@@ -745,8 +777,8 @@ def evaluate_experiment(
             si, se = _extract_polarities(_ar[v])
             return cal_asym.predict_lr(float(_ip[v]), si, z_exc_neg=se)
 
-        def _base_dist(v: int, _b: Any) -> VerifierDistribution:
-            return dist_bidir
+        def _base_dist(v: int, _b: Any, _ip=init_p_q) -> VerifierDistribution:
+            return cal_asym.get_verifier_distribution(has_evidence=0, p_prior=float(_ip[v]))
 
         if seq_cal is not None:
             hist_base_llrs: list[float] = []
@@ -768,19 +800,24 @@ def evaluate_experiment(
 
     # Auto-calibrate exact Stage-1 break-even cost_eta operating points strictly on DEV!
     # Exact break-even threshold for query x:
-    #   eta*(x) = max_{1 <= k <= max_steps} [ sum_{j=1}^k rho^(j-1) EVOI_(j)(b0) / (1.0 + k * c_sf) ]
+    #   eta*(x) = max_{1 <= k <= max_steps} [ sum_{j=1}^k rho^(j-1) EVOI_(j)(b0) / (1.0 + sum c_sf) ]
     dev_stage1_vals = []
     probe_ctrl_tmp = StructVOIController(risk_lambda=0.15, cost_eta=0.0, max_steps=max_steps, k_min=min_size)
     rho = probe_ctrl_tmp.batch_discount_rho
-    dist_step0 = seq_cal.get_step_verifier_distribution(0) if seq_cal is not None else dist_bidir
     for it in dev_items:
         arows = it["atom_rows"]
         if not arows:
             continue
         b0 = build_initial_belief(it)
+        ip = b0.all_marginals() if is_closed else open_base_p_vec(it)
         c_sf = _latency_cost_ratio(arows)
+        d0_fn = (
+            (lambda v, b: seq_cal.get_step_verifier_distribution(0))
+            if seq_cal is not None
+            else (lambda v, b, _ip=ip: cal_asym.get_verifier_distribution(has_evidence=0, p_prior=float(_ip[v])))
+        )
         evois = sorted(
-            probe_ctrl_tmp._compute_pool_evois(b0, list(range(len(arows))), lambda v, b: dist_step0),
+            probe_ctrl_tmp._compute_pool_evois(b0, list(range(len(arows))), d0_fn),
             reverse=True,
         )[:max_steps]
         cum_val, disc, best_eta = 0.0, 1.0, 0.0
@@ -811,10 +848,12 @@ def evaluate_experiment(
             for it, b0, ip in zip(dev_items, dev_b0s, dev_ips):
                 ar = it["atom_rows"]
                 c_sf = _latency_cost_ratio(ar)
+                c_atoms = _atom_latency_cost_ratios(ar)
                 blr, bdt, slr, sdt = _make_step_fns(ar, ip)
                 res_d = ctmp.run(
                     b0, blr, bdt, cost_prefill=1.0, cost_suffix=c_sf,
                     step_probe_lr_fn=slr, step_verifier_dist_fn=sdt,
+                    atom_suffix_costs=c_atoms,
                 )
                 pred_d = [it["atom_keys"][i] for i in sorted(res_d.final_action)]
                 sc_list.append(_score_prediction(benchmark, pred_d, it["gold"]))
@@ -903,15 +942,18 @@ def evaluate_experiment(
             b0 = item_b0s[idx]
             ip = item_init_p_cals[idx]
             c_sf = _latency_cost_ratio(arows)
+            c_atoms = _atom_latency_cost_ratios(arows)
             blr, bdt, slr, sdt = _make_step_fns(arows, ip)
 
             r_hi = ctrl_hi.run(
                 b0, blr, bdt, cost_prefill=1.0, cost_suffix=c_sf,
                 step_probe_lr_fn=slr, step_verifier_dist_fn=sdt,
+                atom_suffix_costs=c_atoms,
             )
             r_bal = ctrl_bal.run(
                 b0, blr, bdt, cost_prefill=1.0, cost_suffix=c_sf,
                 step_probe_lr_fn=slr, step_verifier_dist_fn=sdt,
+                atom_suffix_costs=c_atoms,
             )
             voi_hi_res.append(r_hi)
             voi_bal_res.append(r_bal)
@@ -1168,6 +1210,7 @@ def evaluate_experiment(
             )
 
             blr_q, bdt_q, slr_q, sdt_q = _make_step_fns(arows, init_p_for_cal)
+            c_atoms_q = _atom_latency_cost_ratios(arows)
             for nm, ctrl in [
                 ("StructVOI-LowCost", ctrl_low),
                 ("Abl-Step1-NoMultiStepAmort", ctrl_step1),
@@ -1175,6 +1218,7 @@ def evaluate_experiment(
                 res = ctrl.run(
                     b0, blr_q, bdt_q, cost_prefill=c_prefill, cost_suffix=c_suffix,
                     step_probe_lr_fn=slr_q, step_verifier_dist_fn=sdt_q,
+                    atom_suffix_costs=c_atoms_q,
                 )
                 pred = [akeys[i] for i in sorted(res.final_action)]
                 epf, esf, edec, elat = atom_cost_ledger(res.queried_atoms)
@@ -1396,23 +1440,31 @@ def evaluate_experiment(
         }
         return methods, aux_meta
 
-    # Run inference on sealed_test (blind — no labels read yet!)
-    test_preds, test_aux = run_all_methods_on_split(test_items, rng_seed=seed + 1)
+    # Select target evaluation split (`dev` strictly avoids opening `sealed_vault/`!)
+    if eval_split == "dev":
+        eval_items = dev_items
+        test_preds, test_aux = run_all_methods_on_split(eval_items, rng_seed=seed + 1)
+        test_golds = [it["gold"] for it in eval_items]
+        test_clusters = [it["cluster_id"] for it in eval_items]
+    else:
+        eval_items = test_items
+        # Run inference on sealed_test (blind — no labels read yet!)
+        test_preds, test_aux = run_all_methods_on_split(eval_items, rng_seed=seed + 1)
 
-    # =========================================================================
-    # PHASE 3: READ-ONLY BLIND EVALUATION AGAINST `sealed_vault/`
-    # =========================================================================
-    vault_map = {r["id"]: r["label"] for r in load_jsonl(vault_file)}
-    test_golds = [vault_map[it["id"]] for it in test_items]
-    test_clusters = [it["cluster_id"] for it in test_items]
+        # =========================================================================
+        # PHASE 3: READ-ONLY BLIND EVALUATION AGAINST `sealed_vault/`
+        # =========================================================================
+        vault_map = {r["id"]: r["label"] for r in load_jsonl(vault_file)}
+        test_golds = [vault_map[it["id"]] for it in eval_items]
+        test_clusters = [it["cluster_id"] for it in eval_items]
 
     base_scores = [_score_prediction(benchmark, p, g) for p, g in zip(test_preds["Calibrated-Base"]["preds"], test_golds)]
     sc10_scores = [_score_prediction(benchmark, p, g) for p, g in zip(test_preds["SC@10"]["preds"], test_golds)]
 
-    # Theorem 3.2 Support Oracle & ACTUAL T-Step Budget-Limited Oracle on sealed_test
+    # Theorem 3.2 Support Oracle & ACTUAL T-Step Budget-Limited Oracle on eval_items
     support_oracle_scores = []
     budget_oracle_scores = []
-    for it, b0_t, g in zip(test_items, test_aux["item_b0s"], test_golds):
+    for it, b0_t, g in zip(eval_items, test_aux["item_b0s"], test_golds):
         if is_closed:
             support_oracle_scores.append(1.0)
             g_idx_set = frozenset(i for i, k in enumerate(it["atom_keys"]) if k in set(g))
@@ -1578,7 +1630,7 @@ def evaluate_experiment(
     p_te_all, zu_te_all, ze_te_all, y_te_all = [], [], [], []
     test_step_records: list[AdaptiveStepRecord] = []
     for it, b0_t, ip_t, res_t, g in zip(
-        test_items, test_aux["item_b0s"], test_aux["item_init_p_cals"], test_aux["voi_hi_res"], test_golds
+        eval_items, test_aux["item_b0s"], test_aux["item_init_p_cals"], test_aux["voi_hi_res"], test_golds
     ):
         for v, arow in enumerate(it["atom_rows"]):
             si, se = _extract_polarities(arow)
@@ -1622,7 +1674,7 @@ def evaluate_experiment(
         if benchmark not in ("qampari", "ptm_multi")
         else [
             [it["atom_keys"][i] for i in range(len(it["atom_keys"])) if _atom_is_positive(benchmark, it["atom_keys"][i], g) == 1]
-            for it, g in zip(test_items, test_golds)
+            for it, g in zip(eval_items, test_golds)
         ],
         base_scores=base_scores,
         final_scores=voi_hi_scores,
@@ -1632,11 +1684,25 @@ def evaluate_experiment(
         realized_scores=voi_hi_scores,
     )
 
-    # Export per-example predictions & decomposed latencies if requested
+    # Audit latency accounting source explicitly (zero ambiguity between measured GPU vs analytical bound)
+    has_measured_uncached = any(
+        float(a.get("uncached_ms", 0.0)) > 0.0 for it in eval_items for a in it["atom_rows"]
+    )
+    has_serial_strong = bool(strong_map) and any(
+        "serial_latency_ms" in (it["strong"] or {}).get("greedy", {}) for it in eval_items if it["strong"]
+    )
+    latency_audit_meta = {
+        "uncached_latency_source": "measured_gpu" if has_measured_uncached else "analytical_prefill_bound_2pf_plus_sf",
+        "strong_latency_source": "serial_single_query" if has_serial_strong else ("batch_amortized_avg" if bool(strong_map) else "none"),
+        "base_draft_latency_source": "batch_amortized_avg",
+        "verifier_probe_latency_source": "serial_single_query_gpu",
+    }
+
+    # Export per-example predictions & fully decomposed latencies (e2e == base + cpu_ctrl + verifier!)
     if export_cases_jsonl is not None:
         export_cases_jsonl.parent.mkdir(parents=True, exist_ok=True)
         with export_cases_jsonl.open("w", encoding="utf-8") as fout:
-            for i, it in enumerate(test_items):
+            for i, it in enumerate(eval_items):
                 row_out: dict[str, Any] = {
                     "id": it["id"],
                     "cluster_id": it["cluster_id"],
@@ -1649,8 +1715,10 @@ def evaluate_experiment(
                     "automix_pred": test_preds["AutoMix"]["preds"][i],
                     "routellm_pred": test_preds["RouteLLM"]["preds"][i],
                     "base_draft_ms": round(test_preds["Calibrated-Base"]["base_draft_ms"][i], 3),
+                    "structvoi_bal_cpu_ms": round(test_preds["StructVOI-Balanced"]["cpu_ctrl_ms"][i], 3),
                     "structvoi_bal_verifier_ms": round(test_preds["StructVOI-Balanced"]["latency_ms"][i], 3),
                     "structvoi_bal_e2e_ms": round(test_preds["StructVOI-Balanced"]["e2e_latency_ms"][i], 3),
+                    "structvoi_hi_cpu_ms": round(test_preds["StructVOI-HighAcc"]["cpu_ctrl_ms"][i], 3),
                     "structvoi_hi_verifier_ms": round(test_preds["StructVOI-HighAcc"]["latency_ms"][i], 3),
                     "structvoi_hi_e2e_ms": round(test_preds["StructVOI-HighAcc"]["e2e_latency_ms"][i], 3),
                     "structvoi_hi_atoms_queried": test_aux["voi_hi_res"][i].queried_atoms,
@@ -1661,15 +1729,19 @@ def evaluate_experiment(
                     row_out["strong_e2e_ms"] = round(test_preds["Full-Strong-Solver"]["e2e_latency_ms"][i], 3)
                 fout.write(json.dumps(row_out, ensure_ascii=False) + "\n")
 
-    test_id_sha = hashlib.sha256("\n".join(it["id"] for it in test_items).encode("utf-8")).hexdigest()[:16]
+    test_id_sha = hashlib.sha256("\n".join(it["id"] for it in eval_items).encode("utf-8")).hexdigest()[:16]
     summary = {
         "benchmark": benchmark,
+        "eval_split": eval_split,
         "n_calib": len(calib_items),
         "n_dev": len(dev_items),
-        "n_sealed_test": len(test_items),
+        "n_sealed_test": len(eval_items),
         "sealed_test_ids_sha256_16": test_id_sha,
+        "latency_audit_meta": latency_audit_meta,
         "v5_config": {
             "use_exact_prior_offset": exact_off,
+            "fit_noncollapsible_prior_slope": bool(fit_noncollapsible_prior_slope),
+            "n_prior_strata": int(n_prior_strata),
             "seq_calibration_mode": seq_mode,
             "use_sequential_tempering": bool(seq_cal is not None),
             "lookahead_mode": eff_lookahead,
@@ -1679,6 +1751,7 @@ def evaluate_experiment(
             "closed_prior_gammas": [g_set, g_marg, g_size, g_bias, g_conf],
             "open_retr_prior_w": [round(float(x), 5) for x in open_retr_prior_w] if use_open_retr_prior else None,
             "cal_asym_weights": [round(x, 5) for x in cal_asym.bilateral_weights_] if cal_asym.bilateral_weights_ else None,
+            "cal_prior_slope_beta": round(cal_asym.prior_slope_beta_, 5),
             "cal_bidir_wz": round(cal_asym.wz_, 5),
             "cal_sym_wz": round(cal_sym.wz_, 5),
             "cal_unidir_wz": round(cal_unidir.wz_, 5),
@@ -1741,6 +1814,9 @@ def main() -> None:
     parser.add_argument("--max-steps", type=int, default=8)
     parser.add_argument("--evidence-json", type=Path, default=None)
     parser.add_argument("--no-exact-prior-offset", action="store_true")
+    parser.add_argument("--no-noncollapsible-slope", action="store_true")
+    parser.add_argument("--n-prior-strata", type=int, default=3)
+    parser.add_argument("--dev-only", action="store_true", help="Evaluate strictly on DEV without reading sealed_vault/")
     parser.add_argument("--no-sequential-tempering", action="store_true")
     parser.add_argument(
         "--seq-calibration-mode",
@@ -1775,6 +1851,9 @@ def main() -> None:
         lookahead_mode=args.lookahead_mode,
         export_cases_jsonl=args.export_cases_jsonl,
         strong_samples_jsonl=args.strong_samples_jsonl,
+        fit_noncollapsible_prior_slope=not args.no_noncollapsible_slope,
+        n_prior_strata=args.n_prior_strata,
+        eval_split="dev" if args.dev_only else "sealed_test",
     )
     print(f"\n=== SEALED TEST SUMMARY ({args.benchmark}) ===", flush=True)
     print("Calibration:", res["calibration_diagnostics"], flush=True)

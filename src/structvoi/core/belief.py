@@ -345,11 +345,14 @@ class OpenSetBelief:
     atoms: list[str]
     marginals: np.ndarray
     incompat_edges: list[tuple[int, int]] = field(default_factory=list)
+    f_beta: float = 1.0
 
     def __post_init__(self) -> None:
         self.marginals = np.asarray(self.marginals, dtype=np.float64).copy()
         if self.marginals.shape != (len(self.atoms),):
             raise ValueError("marginals length must match atoms length")
+        if self.f_beta <= 0.0:
+            raise ValueError("f_beta must be strictly positive")
         self.marginals = np.clip(self.marginals, 1e-12, 1.0 - 1e-12)
 
     @property
@@ -361,6 +364,7 @@ class OpenSetBelief:
             atoms=list(self.atoms),
             marginals=self.marginals.copy(),
             incompat_edges=list(self.incompat_edges),
+            f_beta=self.f_beta,
         )
 
     def marginal(self, v: int) -> float:
@@ -382,30 +386,36 @@ class OpenSetBelief:
         return poisson_binomial_pmf(self.marginals)
 
     def exact_gfm_weights_all_k(self, k_values: Sequence[int]) -> dict[int, np.ndarray]:
-        """Exact GFM weights w_u(k) across all k in O(m^2 + m * K_max) via stable O(m) removal."""
+        """Exact GFM weights w_u(k) for Set-F_beta across all k in O(m^2 + m * K_max)."""
         m = self.num_atoms
         ks = np.asarray(list(k_values), dtype=np.float64)
+        b2 = float(self.f_beta) ** 2
+        num = 1.0 + b2
         pmf_full = poisson_binomial_pmf(self.marginals)
         s_vals = np.arange(m, dtype=np.float64)
-        inv_mat = 2.0 / (ks[:, None] + 1.0 + s_vals[None, :])  # (K, m)
+        inv_mat = num / (ks[:, None] + b2 * (1.0 + s_vals[None, :]))  # (K, m)
         pmfs_minus = _poisson_binomial_remove_one_batch(pmf_full, self.marginals)
         # (K, m) = (K, m) @ (m, m)^T -> entry (idx_k, u)
         w_mat = (inv_mat @ pmfs_minus.T) * self.marginals[None, :]
         return {int(k): w_mat[idx_k].copy() for idx_k, k in enumerate(ks)}
 
     def exact_gfm_weights(self, k: int) -> np.ndarray:
-        """Exact marginal contribution w_u(k) = p_u * E[2 / (k + 1 + S_{-u})] for each atom u."""
+        """Exact marginal contribution w_u(k) = p_u * E[(1+beta^2) / (k + beta^2*(1 + S_{-u}))]."""
         return self.exact_gfm_weights_all_k([k])[int(k)]
 
     def exact_expected_f1(self, subset: Iterable[int]) -> float:
-        """Exact E_{Y ~ b}[F1(subset, Y)] under independent-marginal Poisson-Binomial belief."""
+        """Exact E_{Y ~ b}[F_beta(subset, Y)] under independent-marginal Poisson-Binomial belief."""
         sel = list(subset)
         k = len(sel)
         if k == 0:
             pmf = self.length_pmf()
-            return float(pmf[0])  # F1(empty, empty) = 1
+            return float(pmf[0])  # F_beta(empty, empty) = 1
         w = self.exact_gfm_weights(k)
         return float(sum(w[u] for u in sel))
+
+    def exact_expected_fbeta(self, subset: Iterable[int]) -> float:
+        """Alias for `exact_expected_f1` emphasizing general F_beta (beta = self.f_beta)."""
+        return self.exact_expected_f1(subset)
 
     def conditional_gfm_weight_matrices(
         self,
@@ -416,12 +426,14 @@ class OpenSetBelief:
         """Exact conditional GFM weight matrices (K, m) in O(m^2) via stable O(m) removal."""
         m = self.num_atoms
         ks = np.asarray(list(k_values), dtype=np.float64)
+        b2 = float(self.f_beta) ** 2
+        num = 1.0 + b2
         if pmf_full is None:
             pmf_full = poisson_binomial_pmf(self.marginals)
         pmf_minus_v = _poisson_binomial_remove_one(pmf_full, float(self.marginals[v]))
 
         s_v = np.arange(m, dtype=np.float64)
-        v_w1_all = (2.0 / (ks[:, None] + 1.0 + s_v[None, :])) @ pmf_minus_v  # (K,)
+        v_w1_all = (num / (ks[:, None] + b2 * (1.0 + s_v[None, :]))) @ pmf_minus_v  # (K,)
 
         w1_mat = np.zeros((len(ks), m), dtype=np.float64)
         w0_mat = np.zeros((len(ks), m), dtype=np.float64)
@@ -429,8 +441,8 @@ class OpenSetBelief:
 
         if m >= 2:
             s_uv = np.arange(m - 1, dtype=np.float64)
-            inv_1 = 2.0 / (ks[:, None] + 2.0 + s_uv[None, :])  # (K, m-1)
-            inv_0 = 2.0 / (ks[:, None] + 1.0 + s_uv[None, :])  # (K, m-1)
+            inv_1 = num / (ks[:, None] + b2 * (2.0 + s_uv[None, :]))  # (K, m-1)
+            inv_0 = num / (ks[:, None] + b2 * (1.0 + s_uv[None, :]))  # (K, m-1)
             other_idx = [u for u in range(m) if u != v]
             p_oth = self.marginals[other_idx]
             pmfs_uv = _poisson_binomial_remove_one_batch(pmf_minus_v, p_oth)  # (m-1, m-1)
@@ -451,6 +463,8 @@ class OpenSetBelief:
         n_v = len(atom_list)
         ks = np.asarray(list(k_values), dtype=np.float64)
         k_len = len(ks)
+        b2 = float(self.f_beta) ** 2
+        num = 1.0 + b2
         w1_all = np.zeros((n_v, k_len, m), dtype=np.float64)
         w0_all = np.zeros((n_v, k_len, m), dtype=np.float64)
         if n_v == 0 or k_len == 0 or m == 0:
@@ -460,13 +474,13 @@ class OpenSetBelief:
         pmf_minus = _poisson_binomial_remove_one_batch(pmf_full, self.marginals[atom_list])  # (n_v, m)
 
         s_v = np.arange(m, dtype=np.float64)
-        inv_v = 2.0 / (ks[:, None] + 1.0 + s_v[None, :])  # (K, m)
+        inv_v = num / (ks[:, None] + b2 * (1.0 + s_v[None, :]))  # (K, m)
         diag_w1 = pmf_minus @ inv_v.T  # (n_v, K)
 
         if m >= 2:
             s_uv = np.arange(m - 1, dtype=np.float64)
-            inv_1 = 2.0 / (ks[:, None] + 2.0 + s_uv[None, :])  # (K, m-1)
-            inv_0 = 2.0 / (ks[:, None] + 1.0 + s_uv[None, :])  # (K, m-1)
+            inv_1 = num / (ks[:, None] + b2 * (2.0 + s_uv[None, :]))  # (K, m-1)
+            inv_0 = num / (ks[:, None] + b2 * (1.0 + s_uv[None, :]))  # (K, m-1)
 
             # Remove p_u from pmf_minus[v] for all (v, u) pairs in ONE vectorized pass!
             base_pmfs = np.repeat(pmf_minus, m, axis=0)  # (n_v * m, m)
@@ -510,15 +524,16 @@ class OpenSetBelief:
         prior_alpha: float = 0.25,
         prior_beta: float = 0.75,
         incompat_edges: Sequence[tuple[int, int]] = (),
+        f_beta: float = 1.0,
     ) -> "OpenSetBelief":
         """Build calibrated candidate-union marginal belief from K trajectories."""
         m = len(atoms)
         k_traj = len(trajectories)
         if m == 0:
-            return cls([], np.array([], dtype=np.float64), list(incompat_edges))
+            return cls([], np.array([], dtype=np.float64), list(incompat_edges), f_beta=f_beta)
         if k_traj == 0:
             p = np.full(m, prior_alpha / (prior_alpha + prior_beta), dtype=np.float64)
-            return cls(list(atoms), p, list(incompat_edges))
+            return cls(list(atoms), p, list(incompat_edges), f_beta=f_beta)
 
         if weights is None:
             w = np.ones(k_traj, dtype=np.float64)
@@ -538,4 +553,4 @@ class OpenSetBelief:
                     counts[v] += float(wi)
 
         marginals = (counts + prior_alpha) / (k_traj + prior_alpha + prior_beta)
-        return cls(list(atoms), marginals, list(incompat_edges))
+        return cls(list(atoms), marginals, list(incompat_edges), f_beta=f_beta)

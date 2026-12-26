@@ -165,19 +165,22 @@ def _precompute_f1_risk_index_plan(
     n_out: int,
     v_in_anc: bool,
     risk_lambda: float,
+    f_beta: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Precompute flat index arrays for branch-1 (v not in a) and branch-2 (v in a) once per atom class.
 
     Eliminates inner Python loops across k=1..m in `exact_f1_evoi_batch`, yielding ~10x speedup
-    for open-set m=25..50 while remaining bit-identical (< 1e-14).
+    for open-set m=25..50 while remaining bit-identical (< 1e-14). Supports general Set-F_beta.
     """
     b1_rows, b1_js, b1_rs, b1_pens = [], [], [], []
     b2_rows, b2_js, b2_rs, b2_pens = [], [], [], []
     rl = float(risk_lambda)
+    b2 = float(f_beta) ** 2
+    num_b = 1.0 + b2
     v_add = 1 if v_in_anc else 0
 
     for row, k in enumerate(k_list):
-        inv_denom = 2.0 / (k + k0)
+        inv_denom = num_b / (k + b2 * k0)
         j_lo = max(0, k - n_out)
         j_hi = min(k, n_in)
         if j_lo <= j_hi:
@@ -224,6 +227,7 @@ def _build_f1_risk_adjusted_lines(
     risk_lambda: float,
     sort_order: list[int],
     plan_cache: dict[bool, tuple[np.ndarray, ...]] | None = None,
+    f_beta: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Build exact (alpha, beta) envelope lines for edit-proportional risk-adjusted Set-F1 EVOI.
 
@@ -282,7 +286,7 @@ def _build_f1_risk_adjusted_lines(
         if plan_cache is not None and v_in_anc in plan_cache:
             b1_rows, b1_js, b1_rs, b1_pens, b2_rows, b2_js, b2_rs, b2_pens = plan_cache[v_in_anc]
         else:
-            plan = _precompute_f1_risk_index_plan(k_list, k0, n_in, n_out, v_in_anc, risk_lambda)
+            plan = _precompute_f1_risk_index_plan(k_list, k0, n_in, n_out, v_in_anc, risk_lambda, f_beta=f_beta)
             if plan_cache is not None:
                 plan_cache[v_in_anc] = plan
             b1_rows, b1_js, b1_rs, b1_pens, b2_rows, b2_js, b2_rs, b2_pens = plan
@@ -378,6 +382,7 @@ def exact_f1_evoi(
             anc=anc,
             risk_lambda=risk_lambda,
             sort_order=sort_order,
+            f_beta=belief.f_beta,
         )
         if alpha_arr.size == 0:
             return 0.0
@@ -525,6 +530,7 @@ def exact_f1_evoi_batch(
                 risk_lambda=risk_lambda,
                 sort_order=sort_order,
                 plan_cache=plan_cache,
+                f_beta=belief.f_beta,
             )
             if alpha_arr.size == 0:
                 continue
@@ -717,21 +723,33 @@ class StructVOIController:
         atom_evois: list[float],
         cost_prefill: float,
         cost_suffix: float,
+        atom_costs: list[float] | None = None,
     ) -> tuple[float, int]:
-        """Compute Stage-1 KV-Cache amortized batch net value and optimal planned batch k*."""
+        """Compute Stage-1 KV-Cache amortized batch net value and optimal planned batch k*.
+
+        Supports both uniform scalar `cost_suffix` and heterogeneous per-atom `atom_costs`.
+        """
         if not atom_evois or self.max_steps <= 0:
             return -float("inf"), 0
-        sorted_e = sorted(atom_evois, reverse=True)[: self.max_steps]
+        if atom_costs is None:
+            pairs = sorted(((e, float(cost_suffix)) for e in atom_evois), key=lambda x: -x[0])[: self.max_steps]
+        else:
+            pairs = sorted(
+                ((float(e), float(c)) for e, c in zip(atom_evois, atom_costs)),
+                key=lambda x: -(x[0] - self.cost_eta * x[1]),
+            )[: self.max_steps]
         best_net = -float("inf")
         best_k = 0
         cum_val = 0.0
+        cum_suffix_cost = 0.0
         discount = 1.0
-        for k, ek in enumerate(sorted_e, start=1):
+        for k, (ek, ck) in enumerate(pairs, start=1):
             if ek <= 0.0:
                 break
             cum_val += discount * ek
+            cum_suffix_cost += ck
             discount *= self.batch_discount_rho
-            total_c = cost_prefill + k * cost_suffix
+            total_c = cost_prefill + cum_suffix_cost
             net = cum_val - self.cost_eta * total_c
             if net > best_net:
                 best_net = net
@@ -748,6 +766,7 @@ class StructVOIController:
         candidate_atoms: list[int] | None = None,
         step_probe_lr_fn: Callable[[int, ClosedSetBelief | OpenSetBelief, int], float] | None = None,
         step_verifier_dist_fn: Callable[[int, ClosedSetBelief | OpenSetBelief, int], VerifierDistribution] | None = None,
+        atom_suffix_costs: Sequence[float] | dict[int, float] | None = None,
     ) -> StructVOIResult:
         """Run full Two-Stage KV-Cache Amortized StructVOI loop."""
         t_ctrl_start = time.perf_counter()
@@ -812,10 +831,18 @@ class StructVOIController:
                 t_ctrl_start=t_ctrl_start,
             )
 
+        def _atom_cost(v: int) -> float:
+            if atom_suffix_costs is None:
+                return float(cost_suffix)
+            if isinstance(atom_suffix_costs, dict):
+                return float(atom_suffix_costs.get(v, cost_suffix))
+            return float(atom_suffix_costs[v])
+
         # Stage 1: Evaluate all unqueried atoms and decide whether to pay Prefill cost
         init_evois = self._compute_pool_evois(belief, pool, _dist_at_step(0), anchor_action=a0)
+        pool_costs = [_atom_cost(v) for v in pool] if atom_suffix_costs is not None else None
         best_net, _ = self.stage1_amortized_net_value(
-            init_evois, cost_prefill=cost_prefill, cost_suffix=cost_suffix
+            init_evois, cost_prefill=cost_prefill, cost_suffix=cost_suffix, atom_costs=pool_costs
         )
         lookahead_first_scores: dict[int, float] | None = None
         if use_exact_2step:
@@ -831,8 +858,8 @@ class StructVOIController:
                 risk_lambda=self.risk_lambda,
                 anchor_action=a0,
             )
-            lookahead_first_scores = two_step_vals
-            best_2step_net = max(two_step_vals.values()) - self.cost_eta * (cost_prefill + cost_suffix)
+            lookahead_first_scores = {v: two_step_vals[v] - self.cost_eta * _atom_cost(v) for v in pool}
+            best_2step_net = max(lookahead_first_scores.values()) - self.cost_eta * cost_prefill
             # If max_steps == 2, exact 2-step adaptive net value IS exact (replaces heuristic Eq. 9!).
             # If max_steps > 2, take the maximum of exact 2-step adaptive net value and discounted tail.
             if self.max_steps == 2:
@@ -872,7 +899,8 @@ class StructVOIController:
 
             if step == 0 and lookahead_first_scores is not None:
                 best_v = max(rem_pool, key=lambda v: lookahead_first_scores[v])
-                best_evoi = lookahead_first_scores[best_v]
+                best_c = _atom_cost(best_v)
+                best_evoi = lookahead_first_scores[best_v] + self.cost_eta * best_c
                 if best_evoi <= 0.0:
                     break
             else:
@@ -903,14 +931,16 @@ class StructVOIController:
                         risk_lambda=self.risk_lambda,
                         anchor_action=a0,
                     )
-                    best_v = max(rem_pool, key=lambda v: two_vals[v])
+                    best_v = max(rem_pool, key=lambda v: two_vals[v] - self.cost_eta * _atom_cost(v))
+                    best_c = _atom_cost(best_v)
                     best_evoi = two_vals[best_v]
                 else:
-                    best_v = max(current_evois, key=lambda v: current_evois[v])
+                    best_v = max(rem_pool, key=lambda v: current_evois[v] - self.cost_eta * _atom_cost(v))
+                    best_c = _atom_cost(best_v)
                     best_evoi = current_evois[best_v]
 
-                # Stop as soon as marginal value no longer beats suffix cost
-                if best_evoi <= 0.0 or (step > 0 and best_evoi <= self.cost_eta * cost_suffix):
+                # Stop as soon as marginal value no longer beats this atom's suffix cost
+                if best_evoi <= 0.0 or (step > 0 and best_evoi <= self.cost_eta * best_c):
                     break
 
             lr = _lr_at_step(best_v, belief, step)
@@ -919,7 +949,7 @@ class StructVOIController:
             queried_order.append(best_v)
             step_evois.append(best_evoi)
             step_lrs.append(lr)
-            suffix_paid += float(cost_suffix)
+            suffix_paid += float(best_c)
 
         af, uf_risk, uf_raw = self._decode(belief, anchor_action=a0)
         a_unpen, u_unpen = self._decode_unpenalized(belief)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -195,8 +197,37 @@ def main() -> None:
         for f in files:
             h.update(f.relative_to(root).as_posix().encode("utf-8"))
             h.update(f.read_bytes())
-        freeze_info = {"src_file_count": len(files), "protocol_freeze_sha256": h.hexdigest()}
+        git_head = "unknown"
+        try:
+            git_head = subprocess.check_output(
+                ["git", "rev-parse", "--short", "HEAD"], cwd=str(root), text=True
+            ).strip()
+        except Exception:
+            pass
         out = root / "manifests" / "protocol_freeze.json"
+        history: list[dict[str, Any]] = []
+        if out.exists():
+            try:
+                prev = json.loads(out.read_text(encoding="utf-8"))
+                history = list(prev.get("history", []))
+                if prev.get("protocol_freeze_sha256") and (
+                    not history or history[-1].get("protocol_freeze_sha256") != prev["protocol_freeze_sha256"]
+                ):
+                    history.append({
+                        "protocol_freeze_sha256": prev["protocol_freeze_sha256"],
+                        "src_file_count": prev.get("src_file_count"),
+                        "timestamp_utc": prev.get("timestamp_utc", "legacy_unversioned"),
+                        "git_head": prev.get("git_head", "unknown"),
+                    })
+            except Exception:
+                pass
+        freeze_info = {
+            "src_file_count": len(files),
+            "protocol_freeze_sha256": h.hexdigest(),
+            "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "git_head": git_head,
+            "history": history,
+        }
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(freeze_info, indent=2), encoding="utf-8")
         print(json.dumps(freeze_info, indent=2))

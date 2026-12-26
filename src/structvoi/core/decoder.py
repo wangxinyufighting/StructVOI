@@ -216,10 +216,12 @@ def decode_open_set_gfm_risk_adjusted(
     k_range = list(range(max(1, lo_k), hi_k + 1))
     w_map = belief.exact_gfm_weights_all_k(k_range) if k_range else {}
 
+    b2 = float(belief.f_beta) ** 2
+    num_b = 1.0 + b2
     for k in k_range:
         w = w_map[k]
         w_adj = w.copy()
-        bonus = (2.0 * float(risk_lambda) * u_anc) / (k + k0)
+        bonus = (num_b * float(risk_lambda) * u_anc) / (k + b2 * k0)
         if anc_list:
             w_adj[anc_list] += bonus
         if not has_constraints:

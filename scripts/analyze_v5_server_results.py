@@ -57,11 +57,11 @@ def main() -> None:
     lines.append("All metrics below are computed blindly against the physically isolated `sealed_vault/` on the GPU server's cached `samples.jsonl` / `probes.jsonl` / `strong_full.jsonl` / `sevra_active.jsonl` artifacts.")
     lines.append("")
 
-    # Table 1: v4 vs v5 Head-to-Head + Component Ablations
-    lines.append("## 1. v4 vs. v5 Head-to-Head & v5 Algorithmic Ablations (Sealed Test)")
+    # Table 1: v4 vs v5 Head-to-Head + Full Fair Ablations (incl. Diag-MaxEnt-w-VOIGate & MaxEnt-Atom-HighB!)
+    lines.append("## 1. v4 vs. v5 Head-to-Head & v5 Algorithmic Ablations (Including Same-Gate Max-Entropy Controls)")
     lines.append("")
-    lines.append("| Track | `Cal-Base` | `v4-Bal` | `v5-1Step` (`Bal`) | **`v5-Bal`** | `v4-High` | `v5-1Step` (`High`) | **`v5-High`** | `v5-noRiskDec` (`High`) | `v4 W→R/R→W` | **`v5 W→R/R→W`** |")
-    lines.append("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |")
+    lines.append("| Track | `Cal-Base` | `v4-Bal` | `v5-1Step` (`Bal`) | **`v5-Bal`** | `Diag-ME+VOIGate` | `v4-High` | **`v5-High`** | `MaxEnt-HighB` | `wo-RiskDec` | **`v5 W→R/R→W`** |")
+    lines.append("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |")
 
     for tag, label, v4_name in TRACK_PAIRS:
         d4 = _load(v4_dir / v4_name)
@@ -77,14 +77,13 @@ def main() -> None:
         v5_bal = r5["StructVOI-Balanced"]["score"]
         v5_hi = r5["StructVOI-HighAcc"]["score"]
         s1_bal = ds1["sealed_test_results"]["StructVOI-Balanced"]["score"] if ds1 else None
-        s1_hi = ds1["sealed_test_results"]["StructVOI-HighAcc"]["score"] if ds1 else None
+        diag_me = r5["Diag-MaxEnt-w-VOIGate"]["score"] if "Diag-MaxEnt-w-VOIGate" in r5 else None
+        me_hib = r5["Max-Entropy-Atom-HighB"]["score"] if "Max-Entropy-Atom-HighB" in r5 else None
         nr_hi = r5["Abl-wo-RiskAwareDecode-HighAcc"]["score"] if "Abl-wo-RiskAwareDecode-HighAcc" in r5 else None
-        fl4 = f"{r4['StructVOI-HighAcc']['w_to_r']}/{r4['StructVOI-HighAcc']['r_to_w']}" if "StructVOI-HighAcc" in r4 else "—"
         fl5 = f"{r5['StructVOI-HighAcc']['w_to_r']}/{r5['StructVOI-HighAcc']['r_to_w']}"
         lines.append(
-            f"| **{label}** | {_pct(base)} | {_pct(v4_bal)} | {_pct(s1_bal)} | **{_pct(v5_bal)}** "
-            f"| {_pct(v4_hi)} | {_pct(s1_hi)} | **{_pct(v5_hi)}** "
-            f"| {_pct(nr_hi)} | {fl4} | **{fl5}** |"
+            f"| **{label}** | {_pct(base)} | {_pct(v4_bal)} | {_pct(s1_bal)} | **{_pct(v5_bal)}** | {_pct(diag_me)} "
+            f"| {_pct(v4_hi)} | **{_pct(v5_hi)}** | {_pct(me_hib)} | {_pct(nr_hi)} | **{fl5}** |"
         )
     lines.append("")
 
@@ -146,10 +145,10 @@ def main() -> None:
     lines.append("")
 
     # Table 4: Channel Calibration Audit & Adaptive Multi-Step (Step 1 / Step 2 / Step 3+) Audit
-    lines.append("## 4. Held-Out Channel Calibration & Adaptive Multi-Step (`Step 1 / Step 2 / Step 3+`) Calibration Audit")
+    lines.append("## 4. Held-Out Channel Calibration (Including Prior vs. Post ECE & Prior-Stratified $\\widehat{\\mathbb{E}}_{P_0}[\\hat\\ell]$) & Adaptive Steps")
     lines.append("")
-    lines.append("| Track | `Prior→Post NLL` | `Post ECE` | `Emp E_P0[LR]` | `Bin Rel Err` | `DEV Seq-Gate` (`ΔNLL / ΔScore`) | `Step-1` NLL (ECE) | `Step-2` NLL (ECE) | `Step-3+` NLL (ECE) |")
-    lines.append("| :--- | :---: | ---: | ---: | ---: | :---: | :---: | :---: | :---: |")
+    lines.append("| Track | `β_p` | `Prior→Post NLL` | `Prior→Post ECE` | `E_P0[LR] (L/M/H)` | `DEV Seq-Gate` | `Step-1` NLL (ECE) | `Step-2` NLL (ECE) | `Step-3+` NLL (ECE) |")
+    lines.append("| :--- | ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
 
     for tag, label, _ in TRACK_PAIRS:
         d5 = _load(v5_dir / f"{tag}.json")
@@ -158,11 +157,13 @@ def main() -> None:
         ca = d5["channel_calibration_audit"]
         sa = d5["adaptive_step_calibration_audit"]["buckets"]
         sg = d5["calibration_diagnostics"].get("seq_dev_gate") or {}
+        bp = d5["calibration_diagnostics"].get("cal_prior_slope_beta", 1.0)
+        strata = ca.get("prior_strata") or []
+        lmh = "/".join(f"{s['empirical_E_P0_lr']:.2f}" for s in strata[:3]) if strata else f"{ca['empirical_E_P0_lr']:.2f}"
         if sg.get("activated"):
-            gams = d5["calibration_diagnostics"].get("seq_step_gammas") or []
-            sg_str = f"**ON** (`{sg.get('dev_nll_gain',0):+.4f}` / `{sg.get('dev_score_diff',0):+.3f}`)"
+            sg_str = f"**ON** (`{sg.get('dev_nll_gain',0):+.4f}`)"
         elif sg.get("dev_n_steps", 0) > 0:
-            sg_str = f"OFF (`{sg.get('dev_nll_gain',0):+.4f}` / `{sg.get('dev_score_diff',0):+.3f}`)"
+            sg_str = f"OFF (`{sg.get('dev_nll_gain',0):+.4f}`)"
         else:
             sg_str = f"OFF (`{sg.get('reason', 'base')}`)"
 
@@ -173,9 +174,8 @@ def main() -> None:
             return f"{b['tempered_post_nll']:.3f} ({b['tempered_post_ece']:.3f}, n={b['n']})"
 
         lines.append(
-            f"| **{label}** | {ca['prior_nll']:.3f}→{ca['post_nll']:.3f} | {ca['post_ece']:.3f} "
-            f"| {ca['empirical_E_P0_lr']:.3f} | {ca['quadrature_bin_max_rel_discrepancy']:.2e} "
-            f"| {sg_str} | {_sstat('step_1')} | {_sstat('step_2')} | {_sstat('step_3_plus')} |"
+            f"| **{label}** | {bp:.2f} | {ca['prior_nll']:.3f}→{ca['post_nll']:.3f} | {ca['prior_ece']:.3f}→{ca['post_ece']:.3f} "
+            f"| `{lmh}` | {sg_str} | {_sstat('step_1')} | {_sstat('step_2')} | {_sstat('step_3_plus')} |"
         )
     lines.append("")
 
