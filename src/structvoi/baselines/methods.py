@@ -662,3 +662,29 @@ class DerailerRerailerGate:
 
     def should_rerail(self, X: np.ndarray) -> np.ndarray:
         return self.derail_score(X) >= self.threshold_
+
+
+def strong_model_sampling_baseline(
+    strong_trajectories: Sequence[frozenset[int]],
+    strong_confidences: Sequence[float] | None = None,
+    k_samples: int = 3,
+    is_closed: bool = True,
+    use_cisc: bool = True,
+) -> tuple[frozenset[int], int]:
+    """Latency-matched strong-model sampling / aggregation baseline (Strong-SC@K or Strong-CISC@K).
+
+    Directly tests whether spending the equivalent end-to-end latency budget sampling the
+    strong model (K = 1..5) matches or beats weak-draft + StructVOI atomic verification.
+    """
+    if not strong_trajectories:
+        return frozenset(), 0
+    k_eff = min(max(1, int(k_samples)), len(strong_trajectories))
+    sub = list(strong_trajectories[:k_eff])
+    if use_cisc and strong_confidences is not None and len(strong_confidences) >= k_eff:
+        sub_c = list(strong_confidences[:k_eff])
+        if is_closed:
+            return cisc_confidence_weighted_vote(sub, sub_c, temperature=1.0), k_eff
+        return cw_set_mbr(sub, confidences=sub_c, temperature=1.0), k_eff
+    if is_closed:
+        return sc_majority_vote(sub), k_eff
+    return cw_set_mbr(sub), k_eff

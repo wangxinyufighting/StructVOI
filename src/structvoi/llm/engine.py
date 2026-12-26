@@ -39,6 +39,8 @@ class AtomicProbeOutput:
     decode_tokens: int
     prefill_ms: float
     suffix_ms: float
+    tokenization_ms: float = 0.0
+    uncached_ms: float = 0.0
 
 
 SPLIT_SENTINEL = "<<<STRUCTVOI_ATOM_SPLIT>>>"
@@ -375,6 +377,7 @@ class PrefixCachedAtomicVerifier:
         # 1. Bit-exact token-level Longest Common Prefix across all 2*M full ChatML prompts.
         # Guarantees prefix_ids + suffix_ids == tokenizer.encode(prefix + suffix) identically
         # across Qwen2.5, Qwen3, GLM-4, Phi-4, and Llama with zero BPE boundary mismatch!
+        t_tok_start = time.perf_counter()
         full_token_lists: list[list[int]] = []
         for inc_suffix, exc_suffix in suffix_pairs:
             full_token_lists.append(
@@ -408,6 +411,7 @@ class PrefixCachedAtomicVerifier:
             prefix_ids = torch.tensor([ref_seq[:lcp_len]], dtype=torch.long, device=self.device)
             prefill_tok_count = lcp_len
             suffix_token_lists = [seq[lcp_len:] for seq in full_token_lists]
+        tokenization_ms = (time.perf_counter() - t_tok_start) * 1000.0
 
         self._sync()
         t0 = time.perf_counter()
@@ -511,6 +515,87 @@ class PrefixCachedAtomicVerifier:
                     decode_tokens=2,
                     prefill_ms=prefill_ms if idx == 0 else 0.0,
                     suffix_ms=batch_ms_per_seq[i_inc] + batch_ms_per_seq[i_exc],
+                    tokenization_ms=tokenization_ms if idx == 0 else 0.0,
                 )
             )
         return results
+
+    def probe_atoms_uncached_same_sequence(
+        self,
+        task_type: Literal["closed_zh", "closed_en", "single_en", "open_zh", "open_en"],
+        question: str,
+        atoms: Sequence[str],
+        probe_indices: Sequence[int],
+        evidence: str | None = None,
+        all_options_text: str | None = None,
+        atom_labels: Sequence[str] | None = None,
+        use_chat_template: bool = True,
+    ) -> dict[str, Any]:
+        """Measure true uncached wall-clock latency on the EXACT SAME probe sequence (no KV reuse).
+
+        Directly isolates the pure KV-Cache prefix sharing speedup without changing which atoms
+        or how many atoms are probed.
+        """
+        import torch
+
+        if not atoms or not probe_indices:
+            return {"probe_indices": [], "per_atom_uncached_ms": [], "total_uncached_ms": 0.0}
+
+        is_zh = task_type.endswith("_zh")
+        if use_chat_template:
+            prefix, suffix_pairs, is_chat = build_chat_atomic_polarity_prompts(
+                self.tokenizer,
+                task_type=task_type,
+                question=question,
+                atoms=atoms,
+                evidence=evidence,
+                all_options_text=all_options_text,
+                atom_labels=atom_labels,
+            )
+        else:
+            is_chat = False
+            prefix, _, _ = build_atomic_polarity_prompts(
+                task_type, question, atoms[0], evidence=evidence,
+                all_options_text=all_options_text,
+                atom_label=(atom_labels[0] if atom_labels else None),
+            )
+            suffix_pairs = [
+                build_atomic_polarity_prompts(
+                    task_type, question, a, evidence=evidence,
+                    all_options_text=all_options_text,
+                    atom_label=(atom_labels[i] if atom_labels else None),
+                )[1:]
+                for i, a in enumerate(atoms)
+            ]
+
+        per_atom_ms: list[float] = []
+        z_scores: list[float] = []
+        for idx in probe_indices:
+            inc_s, exc_s = suffix_pairs[int(idx)]
+            inc_ids = torch.tensor(
+                [self.tokenizer.encode(prefix + inc_s, add_special_tokens=(not is_chat))],
+                dtype=torch.long,
+                device=self.device,
+            )
+            exc_ids = torch.tensor(
+                [self.tokenizer.encode(prefix + exc_s, add_special_tokens=(not is_chat))],
+                dtype=torch.long,
+                device=self.device,
+            )
+            self._sync()
+            t0 = time.perf_counter()
+            with torch.inference_mode():
+                out_inc = self.model(input_ids=inc_ids, use_cache=False)
+                lpy_i, lpn_i = self._log_prob_yes_no(out_inc.logits[0, -1, :], is_zh=is_zh)
+                out_exc = self.model(input_ids=exc_ids, use_cache=False)
+                lpy_e, lpn_e = self._log_prob_yes_no(out_exc.logits[0, -1, :], is_zh=is_zh)
+            self._sync()
+            per_atom_ms.append((time.perf_counter() - t0) * 1000.0)
+            z_scores.append(bidirectional_polarity_score(lpy_i, lpn_i, lpy_e, lpn_e))
+
+        return {
+            "probe_indices": [int(i) for i in probe_indices],
+            "per_atom_uncached_ms": per_atom_ms,
+            "total_uncached_ms": float(sum(per_atom_ms)),
+            "z_scores": z_scores,
+        }
