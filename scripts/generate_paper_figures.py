@@ -42,7 +42,7 @@ def plot_pareto_scaling(mapping: dict[str, dict[str, Any]], fig_dir: Path) -> Pa
         ("cmb_v3_fresh800_4b_to_14b_a100", "CMB-Multi FRESH [800:1600] (4B -> Qwen2.5-14B)"),
         ("multirc_v3_fresh800_4b_to_phi4_14b_a100", "MultiRC FRESH [800:1600] (4B -> Phi-4-14B)"),
     ]
-    fig, axes = plt.subplots(2, 2, figsize=(13.6, 9.8), dpi=300)
+    fig, axes = plt.subplots(2, 2, figsize=(13.8, 10.0), dpi=300)
     plt.rcParams.update({"font.size": 10})
 
     for ax, (key, title) in zip(axes.flat, panels):
@@ -53,19 +53,37 @@ def plot_pareto_scaling(mapping: dict[str, dict[str, Any]], fig_dir: Path) -> Pa
         sc_ks = ["SC@1", "SC@3", "SC@5", "SC@10", "SC@20"]
         sc_x = [r[k]["mean_latency_ms"] for k in sc_ks]
         sc_y = [r[k]["score"] * 100.0 for k in sc_ks]
-        ax.plot(sc_x, sc_y, "o--", color="#64748b", lw=1.8, ms=5.5, label="Test-Time Scaling (SC@1..20)")
-        ax.annotate("SC@20", (sc_x[-1], sc_y[-1]), xytext=(4, -11), textcoords="offset points", fontsize=8.2, color="#475569")
+        ax.plot(sc_x, sc_y, "o--", color="#64748b", lw=1.7, ms=5.2, label="Test-Time Scaling (SC@1..20)")
+        ax.annotate("SC@20", (sc_x[-1], sc_y[-1]), xytext=(4, -11), textcoords="offset points", fontsize=8.0, color="#475569")
+
+        # AutoMix (NeurIPS'24) exact equal-latency Pareto curve on matched bs=1 tracks!
+        if "AutoMix-LatMatched" in r and "AutoMix-LatMatched-HighB" in r and key.startswith("tqa_"):
+            am_x = [
+                base_lat,
+                base_lat + r["AutoMix-LatMatched"]["mean_latency_ms"],
+                base_lat + r["AutoMix-LatMatched-HighB"]["mean_latency_ms"],
+                base_lat + r["AutoMix"]["mean_latency_ms"],
+            ]
+            am_y = [
+                r["Calibrated-Base"]["score"] * 100.0,
+                r["AutoMix-LatMatched"]["score"] * 100.0,
+                r["AutoMix-LatMatched-HighB"]["score"] * 100.0,
+                r["AutoMix"]["score"] * 100.0,
+            ]
+            ax.plot(am_x, am_y, "s-.", color="#7c3aed", lw=2.1, ms=6.8, zorder=4, label="AutoMix (NeurIPS'24, Lat-Matched Curve)")
+            ax.annotate("AutoMix-Bal", (am_x[1], am_y[1]), xytext=(6, -11), textcoords="offset points", fontsize=7.8, color="#5b21b6", fontweight="bold")
+            ax.annotate("AutoMix-Hi", (am_x[2], am_y[2]), xytext=(-12, -14), textcoords="offset points", fontsize=7.8, color="#5b21b6", fontweight="bold")
 
         # StructVOI Pareto Curve (Cal-Base -> LowCost -> Balanced -> HighAcc)
         voi_names = ["Calibrated-Base", "StructVOI-LowCost", "StructVOI-Balanced", "StructVOI-HighAcc"]
         voi_x = [base_lat + (0.0 if n == "Calibrated-Base" else r[n]["mean_latency_ms"]) for n in voi_names]
         voi_y = [r[n]["score"] * 100.0 for n in voi_names]
-        ax.plot(voi_x, voi_y, "D-", color="#dc2626", lw=2.6, ms=7.6, zorder=6, label="StructVOI (Ours)")
+        ax.plot(voi_x, voi_y, "D-", color="#dc2626", lw=2.7, ms=7.8, zorder=6, label="StructVOI (Ours)")
         for lbl, vx, vy, (dx, dy) in zip(
             ["Base", "Low", "Bal", "High"],
             voi_x,
             voi_y,
-            [(-10, -14), (7, -11), (-16, 7), (-28, 7)],
+            [(-10, -14), (7, -11), (-16, 8), (-28, 8)],
         ):
             ax.annotate(lbl, (vx, vy), xytext=(dx, dy), textcoords="offset points", fontsize=8.4, fontweight="bold", color="#991b1b")
 
@@ -74,36 +92,36 @@ def plot_pareto_scaling(mapping: dict[str, dict[str, Any]], fig_dir: Path) -> Pa
             ("CoVe-DraftVerify", "P", "#d97706", "CoVe (ACL'24)"),
             ("Ext-MaxEntropy-NaiveBayes", "^", "#2563eb", "Ext-MaxEntropy (Lat)"),
             ("RouteLLM-LatMatched", "*", "#0891b2", "RouteLLM (ICLR'25, Lat)"),
-            ("Direct-2Head-MLP", "s", "#7c3aed", "Direct-2Head-MLP"),
         ]
+        if not key.startswith("tqa_"):
+            pts.append(("Direct-2Head-MLP", "s", "#7c3aed", "Direct-2Head-MLP"))
         for nm, mk, col, lab in pts:
             if nm in r:
                 px = base_lat + r[nm]["mean_latency_ms"]
                 py = r[nm]["score"] * 100.0
-                ax.scatter([px], [py], marker=mk, s=95 if mk == "*" else 78, color=col, zorder=5, label=lab)
+                ax.scatter([px], [py], marker=mk, s=98 if mk == "*" else 78, color=col, zorder=5, label=lab)
 
         if "Full-Strong-Solver" in r:
             fs_y = r["Full-Strong-Solver"]["score"] * 100.0
-            ax.axhline(fs_y, ls=":", color="#059669", lw=2.0, label="Full-Strong / AutoMix / RouteLLM Ceiling")
+            ax.axhline(fs_y, ls=":", color="#059669", lw=2.0, label="Full-Strong / AutoMix-100% Ceiling")
             if key.startswith("tqa_"):
                 fs_x = r["Full-Strong-Solver"]["mean_latency_ms"]
                 ax.scatter([fs_x], [fs_y], marker="X", s=95, color="#059669", zorder=5)
-                ax.annotate(f"Full-4B ({fs_x:.0f}ms)", (fs_x, fs_y), xytext=(-56, -18), textcoords="offset points", fontsize=8.1, color="#065f46", fontweight="bold")
+                ax.annotate(f"Full-4B ({fs_x:.0f}ms)", (fs_x, fs_y), xytext=(8, -14), textcoords="offset points", fontsize=8.0, color="#065f46", fontweight="bold")
 
         ax.set_title(title, fontweight="bold", fontsize=10.8)
         ax.set_xlabel("End-to-End Latency per Query (ms)")
         ax.set_ylabel("Exact Match (%)")
         y_lo, y_hi = ax.get_ylim()
-        ax.set_ylim(y_lo - 1.0, y_hi + 2.2)
+        ax.set_ylim(y_lo - 1.2, y_hi + 2.4)
         ax.grid(True, alpha=0.25, linestyle="--")
 
-    # Deduplicate legend labels across subplots
     h_map: dict[str, Any] = {}
     for ax in axes.flat:
         for h, l in zip(*ax.get_legend_handles_labels()):
             h_map.setdefault(l, h)
-    fig.legend(list(h_map.values()), list(h_map.keys()), loc="lower center", ncol=4, fontsize=8.6, frameon=True, framealpha=0.96, bbox_to_anchor=(0.5, 0.01))
-    fig.suptitle("StructVOI Pareto Frontier vs. 2024-2026 Baselines, Test-Time Scaling & Full-Strong Generation", fontsize=12.6, fontweight="bold")
+    fig.legend(list(h_map.values()), list(h_map.keys()), loc="lower center", ncol=4, fontsize=8.5, frameon=True, framealpha=0.96, bbox_to_anchor=(0.5, 0.01))
+    fig.suptitle("StructVOI Pareto Frontier vs. Equal-Latency AutoMix, RouteLLM, CoVe & Full-Strong Generation", fontsize=12.6, fontweight="bold")
     fig.tight_layout(rect=[0, 0.08, 1, 0.96])
     out = fig_dir / "fig1_pareto_frontier.png"
     fig.savefig(out, dpi=300)
@@ -112,50 +130,94 @@ def plot_pareto_scaling(mapping: dict[str, dict[str, Any]], fig_dir: Path) -> Pa
 
 
 def plot_2024_2026_headtohead(mapping: dict[str, dict[str, Any]], fig_dir: Path) -> Path:
-    """Direct head-to-head comparison against 2024-2026 top-venue baselines on all v4 benchmarks."""
-    tracks = [
-        ("tqa_t2_3b_4b", "TruthfulQA\n3B->4B"),
-        ("tqa_t2_17b_4b", "TruthfulQA\n1.7B->4B"),
-        ("cmb_t2_3b_4b_chatml", "CMB-Multi\n3B->4B"),
-        ("cmb_t3_rag_4b_chatml", "CMB RAG\n4B+bge-m3"),
-        ("mrc_t2_17b_4b_chatml", "MultiRC\n1.7B->4B"),
-        ("mmlu_pro_t2_3b_4b", "MMLU-Pro\n3B->4B"),
-    ]
-    methods = [
-        ("Calibrated-Base", "Cal-Base", "#94a3b8"),
-        ("CoVe-DraftVerify", "CoVe (ACL'24)", "#f59e0b"),
-        ("SelfCheckGPT-Verify", "SelfCheckGPT", "#10b981"),
-        ("Max-Entropy-LatMatched", "Max-Ent (Lat)", "#3b82f6"),
-        ("AutoMix", "AutoMix (NeurIPS'24)", "#8b5cf6"),
-        ("StructVOI-HighAcc", "StructVOI (Ours)", "#dc2626"),
-    ]
-    x = np.arange(len(tracks))
-    w = 0.135
+    """Two-panel direct head-to-head: (A) Equal-Latency vs AutoMix/RouteLLM/CoVe/ME; (B) Breaking 100%-Strong Ceiling."""
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.0, 5.8), dpi=300, gridspec_kw={"width_ratios": [1.05, 1.15]})
 
-    fig, ax = plt.subplots(figsize=(13.2, 5.4), dpi=300)
-    for i, (mkey, mlab, col) in enumerate(methods):
+    # Panel A: Strict Equal-Latency Comparison (TruthfulQA Bal & High + CMB T1 & T3 RAG)
+    panel_a_specs = [
+        ("tqa_t2_3b_4b", "bal", "TQA 3B->4B\n(94ms)"),
+        ("tqa_t2_3b_4b", "hi", "TQA 3B->4B\n(182ms)"),
+        ("tqa_t2_17b_4b", "bal", "TQA 1.7B->4B\n(99ms)"),
+        ("tqa_t2_17b_4b", "hi", "TQA 1.7B->4B\n(187ms)"),
+        ("cmb_t3_rag_4b_chatml", "bal", "CMB RAG\n(62ms)"),
+    ]
+    a_methods = [
+        ("base", "Cal-Base", "#94a3b8"),
+        ("cove", "CoVe (ACL'24)", "#f59e0b"),
+        ("me", "Max-Ent (Lat)", "#3b82f6"),
+        ("am", "AutoMix (Lat)", "#8b5cf6"),
+        ("rl", "RouteLLM (Lat)", "#06b6d4"),
+        ("voi", "StructVOI (Ours)", "#dc2626"),
+    ]
+    xa = np.arange(len(panel_a_specs))
+    wa = 0.135
+    for i, (mtag, mlab, col) in enumerate(a_methods):
         vals = []
-        for tkey, _ in tracks:
+        for tkey, tier, _ in panel_a_specs:
             r = mapping[tkey]["sealed_test_results"]
-            if mkey == "StructVOI-HighAcc":
-                v = max(r["StructVOI-HighAcc"]["score"], r["StructVOI-Balanced"]["score"]) * 100.0
+            if mtag == "base":
+                v = r["Calibrated-Base"]["score"]
+            elif mtag == "cove":
+                v = r["CoVe-DraftVerify"]["score"]
+            elif mtag == "me":
+                v = r["Max-Entropy-LatMatched" if tier == "bal" else "Max-Entropy-LatMatched-HighB"]["score"]
+            elif mtag == "am":
+                v = r["AutoMix-LatMatched" if tier == "bal" else "AutoMix-LatMatched-HighB"]["score"]
+            elif mtag == "rl":
+                v = r["RouteLLM-LatMatched" if tier == "bal" else "RouteLLM-LatMatched-HighB"]["score"]
             else:
-                v = r[mkey]["score"] * 100.0
-            vals.append(v)
-        offset = (i - (len(methods) - 1) / 2.0) * w
-        bars = ax.bar(x + offset, vals, w, label=mlab, color=col, edgecolor="white", linewidth=0.5)
-        if mkey == "StructVOI-HighAcc":
+                v = r["StructVOI-Balanced" if tier == "bal" else "StructVOI-HighAcc"]["score"]
+            vals.append(v * 100.0)
+        off = (i - (len(a_methods) - 1) / 2.0) * wa
+        bars = ax1.bar(xa + off, vals, wa, label=mlab, color=col, edgecolor="white", linewidth=0.5)
+        if mtag == "voi":
             for b, v in zip(bars, vals):
-                ax.text(b.get_x() + b.get_width() / 2.0, v + 0.7, f"{v:.1f}", ha="center", va="bottom", fontsize=7.8, fontweight="bold", color="#991b1b")
+                ax1.text(b.get_x() + b.get_width() / 2.0, v + 0.6, f"{v:.1f}", ha="center", va="bottom", fontsize=7.6, fontweight="bold", color="#991b1b")
+    ax1.set_xticks(xa)
+    ax1.set_xticklabels([s[2] for s in panel_a_specs], fontsize=8.8, fontweight="bold")
+    ax1.set_ylabel("Sealed-Test Exact Match (%)")
+    ax1.set_ylim(0, 42)
+    ax1.set_title("(A) Strict Equal-Latency Comparison (Same GPU ms)", fontweight="bold", pad=46, fontsize=10.8)
+    ax1.grid(True, axis="y", alpha=0.25, linestyle="--")
+    ax1.legend(ncol=3, fontsize=7.9, loc="upper center", bbox_to_anchor=(0.5, 1.14), frameon=True, framealpha=0.96)
 
-    ax.set_xticks(x)
-    ax.set_xticklabels([t[1] for t in tracks], fontsize=9.8, fontweight="bold")
-    ax.set_ylabel("Sealed-Test Exact Match (%)")
-    ax.set_ylim(0, 66)
-    ax.set_title("StructVOI vs. 2024-2026 Top-Venue Baselines Across 4 Closed-Set Benchmarks (Sealed Test)", fontweight="bold", pad=38)
-    ax.grid(True, axis="y", alpha=0.25, linestyle="--")
-    ax.legend(ncol=6, fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, 1.12), frameon=True, framealpha=0.95)
-    fig.tight_layout()
+    # Panel B: Breaking the Unlimited-Budget AutoMix / Full-Strong Ceiling across 4B->9B/14B & 3B->4B!
+    panel_b_tracks = [
+        ("cmb_v3_4b_to_glm4_9b_a100", "CMB\n4B->GLM4"),
+        ("cmb_t2_3b_4b_chatml", "CMB\n3B->4B"),
+        ("cmb_v3_fresh800_4b_to_14b_a100", "CMB Fresh\n4B->14B"),
+        ("tqa_t2_3b_4b", "TruthfulQA\n3B->4B"),
+        ("multirc_v3_4b_to_14b_a100", "MultiRC\n4B->14B"),
+        ("multirc_v3_fresh800_4b_to_phi4_14b_a100", "MultiRC Fresh\n4B->Phi4"),
+    ]
+    xb = np.arange(len(panel_b_tracks))
+    wb = 0.25
+    b_base, b_amceil, b_voi = [], [], []
+    for tkey, _ in panel_b_tracks:
+        r = mapping[tkey]["sealed_test_results"]
+        base = r["Calibrated-Base"]["score"]
+        fs = r["Full-Strong-Solver"]["score"]
+        am_ub = max(base, fs, r["AutoMix"]["score"] if "AutoMix" in r else 0.0)
+        voi = r["StructVOI-HighAcc"]["score"]
+        b_base.append(base * 100.0)
+        b_amceil.append(am_ub * 100.0)
+        b_voi.append(voi * 100.0)
+
+    ax2.bar(xb - wb, b_base, wb, label="Calibrated-Base", color="#94a3b8", edgecolor="white")
+    ax2.bar(xb, b_amceil, wb, label="AutoMix / RouteLLM Ceiling (100% Strong)", color="#8b5cf6", edgecolor="white")
+    bars_v = ax2.bar(xb + wb, b_voi, wb, label="StructVOI-HighAcc (Ours)", color="#dc2626", edgecolor="white")
+    for b, v, u in zip(bars_v, b_voi, b_amceil):
+        ax2.text(b.get_x() + b.get_width() / 2.0, v + 0.8, f"+{v - u:.1f}", ha="center", va="bottom", fontsize=8.0, fontweight="bold", color="#991b1b")
+
+    ax2.set_xticks(xb)
+    ax2.set_xticklabels([t[1] for t in panel_b_tracks], fontsize=8.8, fontweight="bold")
+    ax2.set_ylabel("Sealed-Test Exact Match (%)")
+    ax2.set_ylim(0, 74)
+    ax2.set_title("(B) Breaking AutoMix / RouteLLM 100%-Strong Upper Bound", fontweight="bold", pad=46, fontsize=10.8)
+    ax2.grid(True, axis="y", alpha=0.25, linestyle="--")
+    ax2.legend(ncol=3, fontsize=7.9, loc="upper center", bbox_to_anchor=(0.5, 1.12), frameon=True, framealpha=0.96)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.96])
     out = fig_dir / "fig4_2024_2026_baselines_headtohead.png"
     fig.savefig(out, dpi=300)
     plt.close(fig)

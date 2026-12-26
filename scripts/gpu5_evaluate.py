@@ -583,7 +583,8 @@ def evaluate_experiment(
             "Max-Entropy-Atom-HighB", "Max-Entropy-LatMatched-HighB",
             "Diag-MaxEnt-w-VOIGate",
             "Direct-2Head-MLP",
-            "AutoMix", "RouteLLM", "RouteLLM-LatMatched", "Derailer-Rerailer",
+            "AutoMix", "AutoMix-LatMatched", "AutoMix-LatMatched-HighB",
+            "RouteLLM", "RouteLLM-LatMatched", "RouteLLM-LatMatched-HighB", "Derailer-Rerailer",
             "SEVRA-Always", "SEVRA-Gated", "Cheap-Check-Active",
         ]
         if has_strong:
@@ -696,13 +697,16 @@ def evaluate_experiment(
         routellm_mask = routellm_router.should_route(X_q) if len(items) else np.array([], dtype=bool)
         derailer_mask = derailer_gate.should_rerail(X_q) if len(items) else np.array([], dtype=bool)
 
-        # RouteLLM-LatMatched: route highest-win-prob queries within StructVOI-Balanced's EXACT GPU latency budget!
-        routellm_lat_mask = np.zeros(len(items), dtype=bool)
-        if len(items) > 0:
-            win_probs = routellm_router.predict_win_prob(X_q)
-            r_order = np.argsort(-(win_probs + rng.uniform(0.0, 1e-9, size=len(items))))
-            spent_r_ms = 0.0
-            for qi in r_order:
+        # Equal-latency routing masks for AutoMix (NeurIPS'24) & RouteLLM (ICLR'25):
+        # Escalate highest-priority queries strictly within StructVOI-Balanced (lat_total_bal)
+        # and StructVOI-HighAcc (lat_total_hi) exact GPU wall-clock budgets!
+        def _alloc_router_latency(priority_scores: np.ndarray, budget_ms: float) -> np.ndarray:
+            mask = np.zeros(len(items), dtype=bool)
+            if len(items) == 0 or budget_ms <= 0.0:
+                return mask
+            order_r = np.argsort(-(priority_scores + rng.uniform(0.0, 1e-9, size=len(items))))
+            spent_ms = 0.0
+            for qi in order_r:
                 it_q = items[int(qi)]
                 if has_strong and it_q["strong"]:
                     q_ms = float(it_q["strong"]["greedy"].get("serial_latency_ms", it_q["strong"]["greedy"].get("avg_latency_ms", 0.0)))
@@ -710,9 +714,17 @@ def evaluate_experiment(
                     q_ms = float(it_q["sevra"].get("serial_latency_ms", it_q["sevra"].get("avg_latency_ms", 0.0)))
                 else:
                     q_ms = 0.0
-                if q_ms > 0.0 and spent_r_ms + q_ms <= lat_total_bal:
-                    routellm_lat_mask[int(qi)] = True
-                    spent_r_ms += q_ms
+                if q_ms > 0.0 and spent_ms + q_ms <= budget_ms:
+                    mask[int(qi)] = True
+                    spent_ms += q_ms
+            return mask
+
+        am_prio = (1.0 - automix_router.self_confidence(X_q)) if len(items) > 0 else np.array([], dtype=np.float64)
+        rl_prio = routellm_router.predict_win_prob(X_q) if len(items) > 0 else np.array([], dtype=np.float64)
+        automix_lat_mask = _alloc_router_latency(am_prio, lat_total_bal)
+        automix_lat_hi_mask = _alloc_router_latency(am_prio, lat_total_hi)
+        routellm_lat_mask = _alloc_router_latency(rl_prio, lat_total_bal)
+        routellm_lat_hi_mask = _alloc_router_latency(rl_prio, lat_total_hi)
 
         for idx, it in enumerate(items):
             akeys = it["atom_keys"]
@@ -957,8 +969,11 @@ def evaluate_experiment(
                     e_lat = float(esc_target.get("serial_latency_ms", esc_target.get("avg_latency_ms", 0.0)))
                 for r_name, r_flag in [
                     ("AutoMix", bool(automix_mask[idx])),
+                    ("AutoMix-LatMatched", bool(automix_lat_mask[idx])),
+                    ("AutoMix-LatMatched-HighB", bool(automix_lat_hi_mask[idx])),
                     ("RouteLLM", bool(routellm_mask[idx])),
                     ("RouteLLM-LatMatched", bool(routellm_lat_mask[idx])),
+                    ("RouteLLM-LatMatched-HighB", bool(routellm_lat_hi_mask[idx])),
                     ("Derailer-Rerailer", bool(derailer_mask[idx])),
                 ]:
                     if r_flag:
@@ -966,7 +981,11 @@ def evaluate_experiment(
                     else:
                         record(r_name, a0_items, False, 0, 0.0, 0.0, 0.0, 0.0)
             else:
-                for r_name in ("AutoMix", "RouteLLM", "RouteLLM-LatMatched", "Derailer-Rerailer"):
+                for r_name in (
+                    "AutoMix", "AutoMix-LatMatched", "AutoMix-LatMatched-HighB",
+                    "RouteLLM", "RouteLLM-LatMatched", "RouteLLM-LatMatched-HighB",
+                    "Derailer-Rerailer",
+                ):
                     record(r_name, a0_items, False, 0, 0.0, 0.0, 0.0, 0.0)
 
             # Layer 3: SEVRA-Always, SEVRA-Gated, Cheap-Check-Active, Cheap-Check-Strong, Full-Strong-Solver

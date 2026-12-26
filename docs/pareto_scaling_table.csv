@@ -21,8 +21,11 @@ cmb_t1_4b_chatml,CMB-Multi — T1 (4B→4B) [ChatML],800,9a8f5925e3acaa15,Max-En
 cmb_t1_4b_chatml,CMB-Multi — T1 (4B→4B) [ChatML],800,9a8f5925e3acaa15,Max-Entropy-LatMatched-HighB,0.3025,0.01625,0.6663,1.49,69.58,88.26,44,31,0.195761
 cmb_t1_4b_chatml,CMB-Multi — T1 (4B→4B) [ChatML],800,9a8f5925e3acaa15,Direct-2Head-MLP,0.29125,0.005,0.4025,0.93,41.94,60.62,21,17,0.643471
 cmb_t1_4b_chatml,CMB-Multi — T1 (4B→4B) [ChatML],800,9a8f5925e3acaa15,AutoMix,0.28625,0.0,0.0,0.0,0.0,18.68,0,0,1.0
+cmb_t1_4b_chatml,CMB-Multi — T1 (4B→4B) [ChatML],800,9a8f5925e3acaa15,AutoMix-LatMatched,0.26875,-0.0175,1.0,0.0,19.07,37.75,35,49,0.174365
+cmb_t1_4b_chatml,CMB-Multi — T1 (4B→4B) [ChatML],800,9a8f5925e3acaa15,AutoMix-LatMatched-HighB,0.26875,-0.0175,1.0,0.0,19.07,37.75,35,49,0.174365
 cmb_t1_4b_chatml,CMB-Multi — T1 (4B→4B) [ChatML],800,9a8f5925e3acaa15,RouteLLM,0.28625,0.0,0.0,0.0,0.0,18.68,0,0,1.0
 cmb_t1_4b_chatml,CMB-Multi — T1 (4B→4B) [ChatML],800,9a8f5925e3acaa15,RouteLLM-LatMatched,0.26875,-0.0175,1.0,0.0,19.07,37.75,35,49,0.174365
+cmb_t1_4b_chatml,CMB-Multi — T1 (4B→4B) [ChatML],800,9a8f5925e3acaa15,RouteLLM-LatMatched-HighB,0.26875,-0.0175,1.0,0.0,19.07,37.75,35,49,0.174365
 cmb_t1_4b_chatml,CMB-Multi — T1 (4B→4B) [ChatML],800,9a8f5925e3acaa15,Derailer-Rerailer,0.28625,0.0,0.0,0.0,0.0,18.68,0,0,1.0
 cmb_t1_4b_chatml,CMB-Multi — T1 (4B→4B) [ChatML],800,9a8f5925e3acaa15,SEVRA-Always,0.26875,-0.0175,1.0,0.0,19.07,37.75,35,49,0.174365
 cmb_t1_4b_chatml,CMB-Multi — T1 (4B→4B) [ChatML],800,9a8f5925e3acaa15,SEVRA-Gated,0.28625,0.0,0.0,0.0,0.0,18.68,0,0,1.0
@@ -51,8 +54,11 @@ cmb_t2_3b_4b_chatml,CMB-Multi — T2 (3B→4B) [ChatML],800,9a8f5925e3acaa15,Max
 cmb_t2_3b_4b_chatml,CMB-Multi — T2 (3B→4B) [ChatML],800,9a8f5925e3acaa15,Max-Entropy-LatMatched-HighB,0.3225,0.0725,0.9287,1.969,95.31,109.06,119,61,0.0002
 cmb_t2_3b_4b_chatml,CMB-Multi — T2 (3B→4B) [ChatML],800,9a8f5925e3acaa15,Direct-2Head-MLP,0.26625,0.01625,0.4088,0.951,43.2,56.95,38,25,0.133573
 cmb_t2_3b_4b_chatml,CMB-Multi — T2 (3B→4B) [ChatML],800,9a8f5925e3acaa15,AutoMix,0.29,0.04,0.4825,0.0,2.38,16.13,64,32,0.0014
+cmb_t2_3b_4b_chatml,CMB-Multi — T2 (3B→4B) [ChatML],800,9a8f5925e3acaa15,AutoMix-LatMatched,0.27375,0.02375,1.0,0.0,4.93,18.68,125,106,0.244751
+cmb_t2_3b_4b_chatml,CMB-Multi — T2 (3B→4B) [ChatML],800,9a8f5925e3acaa15,AutoMix-LatMatched-HighB,0.27375,0.02375,1.0,0.0,4.93,18.68,125,106,0.244751
 cmb_t2_3b_4b_chatml,CMB-Multi — T2 (3B→4B) [ChatML],800,9a8f5925e3acaa15,RouteLLM,0.28125,0.03125,0.2362,0.0,1.17,14.92,36,11,0.0014
 cmb_t2_3b_4b_chatml,CMB-Multi — T2 (3B→4B) [ChatML],800,9a8f5925e3acaa15,RouteLLM-LatMatched,0.27375,0.02375,1.0,0.0,4.93,18.68,125,106,0.244751
+cmb_t2_3b_4b_chatml,CMB-Multi — T2 (3B→4B) [ChatML],800,9a8f5925e3acaa15,RouteLLM-LatMatched-HighB,0.27375,0.02375,1.0,0.0,4.93,18.68,125,106,0.244751
 cmb_t2_3b_4b_chatml,CMB-Multi — T2 (3B→4B) [ChatML],800,9a8f5925e3acaa15,Derailer-Rerailer,0.25125,0.00125,0.0025,0.0,0.01,13.76,1,0,1.0
 cmb_t2_3b_4b_chatml,CMB-Multi — T2 (3B→4B) [ChatML],800,9a8f5925e3acaa15,SEVRA-Always,0.2075,-0.0425,1.0,0.0,7.22,20.97,43,77,0.003799
 cmb_t2_3b_4b_chatml,CMB-Multi — T2 (3B→4B) [ChatML],800,9a8f5925e3acaa15,SEVRA-Gated,0.25,0.0,0.0,0.0,0.0,13.75,0,0,1.0
@@ -83,8 +89,11 @@ cmb_t2_17b_4b_chatml,CMB-Multi — T2 (1.7B→4B) [ChatML],800,9a8f5925e3acaa15,
 cmb_t2_17b_4b_chatml,CMB-Multi — T2 (1.7B→4B) [ChatML],800,9a8f5925e3acaa15,Max-Entropy-LatMatched-HighB,0.27,0.1,0.8788,3.096,122.35,134.42,110,30,0.0002
 cmb_t2_17b_4b_chatml,CMB-Multi — T2 (1.7B→4B) [ChatML],800,9a8f5925e3acaa15,Direct-2Head-MLP,0.215,0.045,0.3837,0.749,37.13,49.2,49,13,0.0002
 cmb_t2_17b_4b_chatml,CMB-Multi — T2 (1.7B→4B) [ChatML],800,9a8f5925e3acaa15,AutoMix,0.2775,0.1075,0.7013,0.0,3.46,15.53,128,42,0.0002
+cmb_t2_17b_4b_chatml,CMB-Multi — T2 (1.7B→4B) [ChatML],800,9a8f5925e3acaa15,AutoMix-LatMatched,0.27375,0.10375,1.0,0.0,4.93,17.0,176,93,0.0002
+cmb_t2_17b_4b_chatml,CMB-Multi — T2 (1.7B→4B) [ChatML],800,9a8f5925e3acaa15,AutoMix-LatMatched-HighB,0.27375,0.10375,1.0,0.0,4.93,17.0,176,93,0.0002
 cmb_t2_17b_4b_chatml,CMB-Multi — T2 (1.7B→4B) [ChatML],800,9a8f5925e3acaa15,RouteLLM,0.2475,0.0775,0.5125,0.0,2.53,14.6,100,38,0.0002
 cmb_t2_17b_4b_chatml,CMB-Multi — T2 (1.7B→4B) [ChatML],800,9a8f5925e3acaa15,RouteLLM-LatMatched,0.27375,0.10375,1.0,0.0,4.93,17.0,176,93,0.0002
+cmb_t2_17b_4b_chatml,CMB-Multi — T2 (1.7B→4B) [ChatML],800,9a8f5925e3acaa15,RouteLLM-LatMatched-HighB,0.27375,0.10375,1.0,0.0,4.93,17.0,176,93,0.0002
 cmb_t2_17b_4b_chatml,CMB-Multi — T2 (1.7B→4B) [ChatML],800,9a8f5925e3acaa15,Derailer-Rerailer,0.27375,0.10375,1.0,0.0,4.93,17.0,176,93,0.0002
 cmb_t2_17b_4b_chatml,CMB-Multi — T2 (1.7B→4B) [ChatML],800,9a8f5925e3acaa15,SEVRA-Always,0.105,-0.065,1.0,0.0,6.49,18.56,39,91,0.0002
 cmb_t2_17b_4b_chatml,CMB-Multi — T2 (1.7B→4B) [ChatML],800,9a8f5925e3acaa15,SEVRA-Gated,0.17,0.0,0.0,0.0,0.0,12.07,0,0,1.0
@@ -187,8 +196,11 @@ cmb_t3_rag_4b_chatml,CMB-Multi — T3 RAG (4B+bge-m3) [ChatML],800,9a8f5925e3aca
 cmb_t3_rag_4b_chatml,CMB-Multi — T3 RAG (4B+bge-m3) [ChatML],800,9a8f5925e3acaa15,Max-Entropy-LatMatched-HighB,0.31125,0.025,0.6562,1.475,78.28,96.96,59,39,0.068386
 cmb_t3_rag_4b_chatml,CMB-Multi — T3 RAG (4B+bge-m3) [ChatML],800,9a8f5925e3acaa15,Direct-2Head-MLP,0.31875,0.0325,0.59,1.139,66.59,85.27,54,28,0.007199
 cmb_t3_rag_4b_chatml,CMB-Multi — T3 RAG (4B+bge-m3) [ChatML],800,9a8f5925e3acaa15,AutoMix,0.28625,0.0,0.0,0.0,0.0,18.68,0,0,1.0
+cmb_t3_rag_4b_chatml,CMB-Multi — T3 RAG (4B+bge-m3) [ChatML],800,9a8f5925e3acaa15,AutoMix-LatMatched,0.2725,-0.01375,1.0,0.0,26.87,45.55,58,69,0.390322
+cmb_t3_rag_4b_chatml,CMB-Multi — T3 RAG (4B+bge-m3) [ChatML],800,9a8f5925e3acaa15,AutoMix-LatMatched-HighB,0.2725,-0.01375,1.0,0.0,26.87,45.55,58,69,0.390322
 cmb_t3_rag_4b_chatml,CMB-Multi — T3 RAG (4B+bge-m3) [ChatML],800,9a8f5925e3acaa15,RouteLLM,0.28625,0.0,0.0,0.0,0.0,18.68,0,0,1.0
 cmb_t3_rag_4b_chatml,CMB-Multi — T3 RAG (4B+bge-m3) [ChatML],800,9a8f5925e3acaa15,RouteLLM-LatMatched,0.2725,-0.01375,1.0,0.0,26.87,45.55,58,69,0.390322
+cmb_t3_rag_4b_chatml,CMB-Multi — T3 RAG (4B+bge-m3) [ChatML],800,9a8f5925e3acaa15,RouteLLM-LatMatched-HighB,0.2725,-0.01375,1.0,0.0,26.87,45.55,58,69,0.390322
 cmb_t3_rag_4b_chatml,CMB-Multi — T3 RAG (4B+bge-m3) [ChatML],800,9a8f5925e3acaa15,Derailer-Rerailer,0.28625,0.0,0.0,0.0,0.0,18.68,0,0,1.0
 cmb_t3_rag_4b_chatml,CMB-Multi — T3 RAG (4B+bge-m3) [ChatML],800,9a8f5925e3acaa15,SEVRA-Always,0.2725,-0.01375,1.0,0.0,26.87,45.55,58,69,0.390322
 cmb_t3_rag_4b_chatml,CMB-Multi — T3 RAG (4B+bge-m3) [ChatML],800,9a8f5925e3acaa15,SEVRA-Gated,0.28625,0.0,0.0,0.0,0.0,18.68,0,0,1.0
@@ -217,8 +229,11 @@ mrc_t1_4b_chatml,MultiRC — T1 (4B→4B) [ChatML],800,314a396d9e43c417,Max-Entr
 mrc_t1_4b_chatml,MultiRC — T1 (4B→4B) [ChatML],800,314a396d9e43c417,Max-Entropy-LatMatched-HighB,0.595,0.03125,0.9387,3.723,209.44,234.09,55,30,0.009998
 mrc_t1_4b_chatml,MultiRC — T1 (4B→4B) [ChatML],800,314a396d9e43c417,Direct-2Head-MLP,0.59625,0.0325,0.8187,2.066,149.21,173.86,35,9,0.0004
 mrc_t1_4b_chatml,MultiRC — T1 (4B→4B) [ChatML],800,314a396d9e43c417,AutoMix,0.5575,-0.00625,0.0512,0.0,1.47,26.12,1,6,0.128174
+mrc_t1_4b_chatml,MultiRC — T1 (4B→4B) [ChatML],800,314a396d9e43c417,AutoMix-LatMatched,0.445,-0.11875,1.0,0.0,28.72,53.37,29,124,0.0002
+mrc_t1_4b_chatml,MultiRC — T1 (4B→4B) [ChatML],800,314a396d9e43c417,AutoMix-LatMatched-HighB,0.445,-0.11875,1.0,0.0,28.72,53.37,29,124,0.0002
 mrc_t1_4b_chatml,MultiRC — T1 (4B→4B) [ChatML],800,314a396d9e43c417,RouteLLM,0.5575,-0.00625,0.0512,0.0,1.47,26.12,1,6,0.128174
 mrc_t1_4b_chatml,MultiRC — T1 (4B→4B) [ChatML],800,314a396d9e43c417,RouteLLM-LatMatched,0.445,-0.11875,1.0,0.0,28.72,53.37,29,124,0.0002
+mrc_t1_4b_chatml,MultiRC — T1 (4B→4B) [ChatML],800,314a396d9e43c417,RouteLLM-LatMatched-HighB,0.445,-0.11875,1.0,0.0,28.72,53.37,29,124,0.0002
 mrc_t1_4b_chatml,MultiRC — T1 (4B→4B) [ChatML],800,314a396d9e43c417,Derailer-Rerailer,0.5625,-0.00125,0.025,0.0,0.72,25.37,1,2,1.0
 mrc_t1_4b_chatml,MultiRC — T1 (4B→4B) [ChatML],800,314a396d9e43c417,SEVRA-Always,0.445,-0.11875,1.0,0.0,28.72,53.37,29,124,0.0002
 mrc_t1_4b_chatml,MultiRC — T1 (4B→4B) [ChatML],800,314a396d9e43c417,SEVRA-Gated,0.5575,-0.00625,0.0512,0.0,1.47,26.12,1,6,0.128174
@@ -247,8 +262,11 @@ mrc_t2_3b_4b_chatml,MultiRC — T2 (3B→4B) [ChatML],800,314a396d9e43c417,Max-E
 mrc_t2_3b_4b_chatml,MultiRC — T2 (3B→4B) [ChatML],800,314a396d9e43c417,Max-Entropy-LatMatched-HighB,0.54625,0.19125,1.0,3.951,222.14,238.63,215,62,0.0002
 mrc_t2_3b_4b_chatml,MultiRC — T2 (3B→4B) [ChatML],800,314a396d9e43c417,Direct-2Head-MLP,0.54,0.185,0.9788,3.45,203.99,220.48,210,62,0.0002
 mrc_t2_3b_4b_chatml,MultiRC — T2 (3B→4B) [ChatML],800,314a396d9e43c417,AutoMix,0.56,0.205,1.0,0.0,8.52,25.01,216,52,0.0002
+mrc_t2_3b_4b_chatml,MultiRC — T2 (3B→4B) [ChatML],800,314a396d9e43c417,AutoMix-LatMatched,0.56,0.205,1.0,0.0,8.52,25.01,216,52,0.0002
+mrc_t2_3b_4b_chatml,MultiRC — T2 (3B→4B) [ChatML],800,314a396d9e43c417,AutoMix-LatMatched-HighB,0.56,0.205,1.0,0.0,8.52,25.01,216,52,0.0002
 mrc_t2_3b_4b_chatml,MultiRC — T2 (3B→4B) [ChatML],800,314a396d9e43c417,RouteLLM,0.56,0.205,1.0,0.0,8.52,25.01,216,52,0.0002
 mrc_t2_3b_4b_chatml,MultiRC — T2 (3B→4B) [ChatML],800,314a396d9e43c417,RouteLLM-LatMatched,0.56,0.205,1.0,0.0,8.52,25.01,216,52,0.0002
+mrc_t2_3b_4b_chatml,MultiRC — T2 (3B→4B) [ChatML],800,314a396d9e43c417,RouteLLM-LatMatched-HighB,0.56,0.205,1.0,0.0,8.52,25.01,216,52,0.0002
 mrc_t2_3b_4b_chatml,MultiRC — T2 (3B→4B) [ChatML],800,314a396d9e43c417,Derailer-Rerailer,0.56,0.205,1.0,0.0,8.52,25.01,216,52,0.0002
 mrc_t2_3b_4b_chatml,MultiRC — T2 (3B→4B) [ChatML],800,314a396d9e43c417,SEVRA-Always,0.21125,-0.14375,1.0,0.0,8.99,25.48,14,129,0.0002
 mrc_t2_3b_4b_chatml,MultiRC — T2 (3B→4B) [ChatML],800,314a396d9e43c417,SEVRA-Gated,0.355,0.0,0.0,0.0,0.0,16.49,0,0,1.0
@@ -279,8 +297,11 @@ mrc_t2_17b_4b_chatml,MultiRC — T2 (1.7B→4B) [ChatML],800,314a396d9e43c417,Ma
 mrc_t2_17b_4b_chatml,MultiRC — T2 (1.7B→4B) [ChatML],800,314a396d9e43c417,Max-Entropy-LatMatched-HighB,0.56875,0.14375,0.9912,4.241,228.09,240.69,189,74,0.0002
 mrc_t2_17b_4b_chatml,MultiRC — T2 (1.7B→4B) [ChatML],800,314a396d9e43c417,Direct-2Head-MLP,0.4875,0.0625,0.5613,1.939,117.89,130.49,82,32,0.0002
 mrc_t2_17b_4b_chatml,MultiRC — T2 (1.7B→4B) [ChatML],800,314a396d9e43c417,AutoMix,0.56,0.135,1.0,0.0,8.52,21.12,167,59,0.0002
+mrc_t2_17b_4b_chatml,MultiRC — T2 (1.7B→4B) [ChatML],800,314a396d9e43c417,AutoMix-LatMatched,0.56,0.135,1.0,0.0,8.52,21.12,167,59,0.0002
+mrc_t2_17b_4b_chatml,MultiRC — T2 (1.7B→4B) [ChatML],800,314a396d9e43c417,AutoMix-LatMatched-HighB,0.56,0.135,1.0,0.0,8.52,21.12,167,59,0.0002
 mrc_t2_17b_4b_chatml,MultiRC — T2 (1.7B→4B) [ChatML],800,314a396d9e43c417,RouteLLM,0.55875,0.13375,0.985,0.0,8.39,20.99,166,59,0.0002
 mrc_t2_17b_4b_chatml,MultiRC — T2 (1.7B→4B) [ChatML],800,314a396d9e43c417,RouteLLM-LatMatched,0.56,0.135,1.0,0.0,8.52,21.12,167,59,0.0002
+mrc_t2_17b_4b_chatml,MultiRC — T2 (1.7B→4B) [ChatML],800,314a396d9e43c417,RouteLLM-LatMatched-HighB,0.56,0.135,1.0,0.0,8.52,21.12,167,59,0.0002
 mrc_t2_17b_4b_chatml,MultiRC — T2 (1.7B→4B) [ChatML],800,314a396d9e43c417,Derailer-Rerailer,0.56,0.135,1.0,0.0,8.52,21.12,167,59,0.0002
 mrc_t2_17b_4b_chatml,MultiRC — T2 (1.7B→4B) [ChatML],800,314a396d9e43c417,SEVRA-Always,0.40125,-0.02375,1.0,0.0,9.16,21.76,6,25,0.0022
 mrc_t2_17b_4b_chatml,MultiRC — T2 (1.7B→4B) [ChatML],800,314a396d9e43c417,SEVRA-Gated,0.4125,-0.0125,0.8825,0.0,8.09,20.69,4,14,0.054389
@@ -383,8 +404,11 @@ tqa_t1_4b,"TruthfulQA-MC2 — T1 (4B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,
 tqa_t1_4b,"TruthfulQA-MC2 — T1 (4B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,Max-Entropy-LatMatched-HighB,0.31418,-0.00766,0.2989,0.59,31.72,194.74,0,2,0.4995
 tqa_t1_4b,"TruthfulQA-MC2 — T1 (4B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,Direct-2Head-MLP,0.32184,0.0,0.2184,0.69,29.85,192.87,0,0,1.0
 tqa_t1_4b,"TruthfulQA-MC2 — T1 (4B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,AutoMix,0.32184,0.0,0.0,0.0,0.0,163.02,0,0,1.0
+tqa_t1_4b,"TruthfulQA-MC2 — T1 (4B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,AutoMix-LatMatched,0.32184,0.0,0.0038,0.0,12.21,175.23,0,0,1.0
+tqa_t1_4b,"TruthfulQA-MC2 — T1 (4B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,AutoMix-LatMatched-HighB,0.32184,0.0,0.0077,0.0,24.43,187.45,0,0,1.0
 tqa_t1_4b,"TruthfulQA-MC2 — T1 (4B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,RouteLLM,0.32184,0.0,0.0,0.0,0.0,163.02,0,0,1.0
 tqa_t1_4b,"TruthfulQA-MC2 — T1 (4B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,RouteLLM-LatMatched,0.32184,0.0,0.0038,0.0,12.21,175.23,0,0,1.0
+tqa_t1_4b,"TruthfulQA-MC2 — T1 (4B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,RouteLLM-LatMatched-HighB,0.32184,0.0,0.0077,0.0,24.43,187.45,0,0,1.0
 tqa_t1_4b,"TruthfulQA-MC2 — T1 (4B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,Derailer-Rerailer,0.31801,-0.00383,0.0115,0.0,36.64,199.66,0,1,1.0
 tqa_t1_4b,"TruthfulQA-MC2 — T1 (4B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,SEVRA-Always,0.24521,-0.07663,1.0,0.0,3187.51,3350.53,4,24,0.0004
 tqa_t1_4b,"TruthfulQA-MC2 — T1 (4B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,SEVRA-Gated,0.32184,0.0,0.0,0.0,0.0,163.02,0,0,1.0
@@ -413,8 +437,11 @@ tqa_t2_3b_4b,"TruthfulQA-MC2 — T2 (3B→4B) [ChatML, bs=1]",261,c3d74788dbca55
 tqa_t2_3b_4b,"TruthfulQA-MC2 — T2 (3B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,Max-Entropy-LatMatched-HighB,0.3295,0.21073,1.0,5.264,181.7,292.58,59,4,0.0002
 tqa_t2_3b_4b,"TruthfulQA-MC2 — T2 (3B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,Direct-2Head-MLP,0.2682,0.14943,0.8161,3.69,134.96,245.84,41,2,0.0002
 tqa_t2_3b_4b,"TruthfulQA-MC2 — T2 (3B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,AutoMix,0.31801,0.19923,1.0,0.0,307.75,418.63,60,8,0.0002
+tqa_t2_3b_4b,"TruthfulQA-MC2 — T2 (3B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,AutoMix-LatMatched,0.17625,0.05747,0.3027,0.0,93.15,204.03,17,2,0.0014
+tqa_t2_3b_4b,"TruthfulQA-MC2 — T2 (3B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,AutoMix-LatMatched-HighB,0.25287,0.1341,0.59,0.0,181.59,292.47,37,2,0.0002
 tqa_t2_3b_4b,"TruthfulQA-MC2 — T2 (3B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,RouteLLM,0.31801,0.19923,1.0,0.0,307.75,418.63,60,8,0.0002
 tqa_t2_3b_4b,"TruthfulQA-MC2 — T2 (3B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,RouteLLM-LatMatched,0.19157,0.0728,0.3027,0.0,93.15,204.03,21,2,0.0002
+tqa_t2_3b_4b,"TruthfulQA-MC2 — T2 (3B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,RouteLLM-LatMatched-HighB,0.23372,0.11494,0.59,0.0,181.59,292.47,38,8,0.0002
 tqa_t2_3b_4b,"TruthfulQA-MC2 — T2 (3B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,Derailer-Rerailer,0.31801,0.19923,1.0,0.0,307.75,418.63,60,8,0.0002
 tqa_t2_3b_4b,"TruthfulQA-MC2 — T2 (3B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,SEVRA-Always,0.16092,0.04215,1.0,0.0,3112.01,3222.89,21,10,0.065987
 tqa_t2_3b_4b,"TruthfulQA-MC2 — T2 (3B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,SEVRA-Gated,0.16092,0.04215,1.0,0.0,3112.01,3222.89,21,10,0.065987
@@ -445,8 +472,11 @@ tqa_t2_17b_4b,"TruthfulQA-MC2 — T2 (1.7B→4B) [ChatML, bs=1]",261,c3d74788dbc
 tqa_t2_17b_4b,"TruthfulQA-MC2 — T2 (1.7B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,Max-Entropy-LatMatched-HighB,0.31418,0.16092,0.9847,5.506,186.61,288.06,46,4,0.0002
 tqa_t2_17b_4b,"TruthfulQA-MC2 — T2 (1.7B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,Direct-2Head-MLP,0.16475,0.01149,0.2299,0.843,33.56,135.01,4,1,0.374125
 tqa_t2_17b_4b,"TruthfulQA-MC2 — T2 (1.7B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,AutoMix,0.31801,0.16475,1.0,0.0,307.75,409.2,56,13,0.0002
+tqa_t2_17b_4b,"TruthfulQA-MC2 — T2 (1.7B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,AutoMix-LatMatched,0.21456,0.0613,0.318,0.0,97.87,199.32,18,2,0.0008
+tqa_t2_17b_4b,"TruthfulQA-MC2 — T2 (1.7B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,AutoMix-LatMatched-HighB,0.27586,0.12261,0.6054,0.0,186.3,287.75,35,3,0.0002
 tqa_t2_17b_4b,"TruthfulQA-MC2 — T2 (1.7B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,RouteLLM,0.31801,0.16475,1.0,0.0,307.75,409.2,56,13,0.0002
 tqa_t2_17b_4b,"TruthfulQA-MC2 — T2 (1.7B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,RouteLLM-LatMatched,0.21456,0.0613,0.318,0.0,97.87,199.32,18,2,0.0008
+tqa_t2_17b_4b,"TruthfulQA-MC2 — T2 (1.7B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,RouteLLM-LatMatched-HighB,0.27586,0.12261,0.6054,0.0,186.3,287.75,35,3,0.0002
 tqa_t2_17b_4b,"TruthfulQA-MC2 — T2 (1.7B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,Derailer-Rerailer,0.31801,0.16475,1.0,0.0,307.75,409.2,56,13,0.0002
 tqa_t2_17b_4b,"TruthfulQA-MC2 — T2 (1.7B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,SEVRA-Always,0.17625,0.02299,1.0,0.0,3090.03,3191.48,22,16,0.406719
 tqa_t2_17b_4b,"TruthfulQA-MC2 — T2 (1.7B→4B) [ChatML, bs=1]",261,c3d74788dbca5525,SEVRA-Gated,0.16858,0.01533,0.9617,0.0,2971.64,3073.09,20,16,0.614077
@@ -477,8 +507,11 @@ mmlu_pro_t1_4b,"MMLU-Pro (10-Opt) — T1 (4B→4B) [ChatML, bs=1]",800,a341c894d
 mmlu_pro_t1_4b,"MMLU-Pro (10-Opt) — T1 (4B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,Max-Entropy-LatMatched-HighB,0.475,0.0,0.3538,0.356,34.92,185.84,0,0,1.0
 mmlu_pro_t1_4b,"MMLU-Pro (10-Opt) — T1 (4B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,Direct-2Head-MLP,0.4775,0.0025,0.29,0.834,39.5,190.42,2,0,0.4985
 mmlu_pro_t1_4b,"MMLU-Pro (10-Opt) — T1 (4B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,AutoMix,0.5625,0.0875,0.9,0.0,4487.37,4638.29,96,26,0.0002
+mmlu_pro_t1_4b,"MMLU-Pro (10-Opt) — T1 (4B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,AutoMix-LatMatched,0.47625,0.00125,0.0025,0.0,12.46,163.38,1,0,1.0
+mmlu_pro_t1_4b,"MMLU-Pro (10-Opt) — T1 (4B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,AutoMix-LatMatched-HighB,0.4775,0.0025,0.0063,0.0,31.16,182.08,2,0,0.504499
 mmlu_pro_t1_4b,"MMLU-Pro (10-Opt) — T1 (4B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,RouteLLM,0.565,0.09,1.0,0.0,4985.97,5136.89,99,27,0.0002
 mmlu_pro_t1_4b,"MMLU-Pro (10-Opt) — T1 (4B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,RouteLLM-LatMatched,0.47625,0.00125,0.0025,0.0,12.46,163.38,1,0,1.0
+mmlu_pro_t1_4b,"MMLU-Pro (10-Opt) — T1 (4B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,RouteLLM-LatMatched-HighB,0.4775,0.0025,0.0063,0.0,31.16,182.08,2,0,0.495501
 mmlu_pro_t1_4b,"MMLU-Pro (10-Opt) — T1 (4B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,Derailer-Rerailer,0.565,0.09,1.0,0.0,4985.97,5136.89,99,27,0.0002
 mmlu_pro_t1_4b,"MMLU-Pro (10-Opt) — T1 (4B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,SEVRA-Always,0.565,0.09,1.0,0.0,4985.97,5136.89,99,27,0.0002
 mmlu_pro_t1_4b,"MMLU-Pro (10-Opt) — T1 (4B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,SEVRA-Gated,0.565,0.09,1.0,0.0,4985.97,5136.89,99,27,0.0002
@@ -507,8 +540,11 @@ mmlu_pro_t2_3b_4b,"MMLU-Pro (10-Opt) — T2 (3B→4B) [ChatML, bs=1]",800,a341c8
 mmlu_pro_t2_3b_4b,"MMLU-Pro (10-Opt) — T2 (3B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,Max-Entropy-LatMatched-HighB,0.435,0.07875,1.0,8.33,271.15,361.72,82,19,0.0002
 mmlu_pro_t2_3b_4b,"MMLU-Pro (10-Opt) — T2 (3B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,Direct-2Head-MLP,0.35875,0.0025,0.285,0.97,44.37,134.94,6,4,0.762448
 mmlu_pro_t2_3b_4b,"MMLU-Pro (10-Opt) — T2 (3B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,AutoMix,0.47625,0.12,1.0,0.0,245.7,336.27,164,68,0.0002
+mmlu_pro_t2_3b_4b,"MMLU-Pro (10-Opt) — T2 (3B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,AutoMix-LatMatched,0.41375,0.0575,0.5363,0.0,131.75,222.32,86,40,0.0002
+mmlu_pro_t2_3b_4b,"MMLU-Pro (10-Opt) — T2 (3B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,AutoMix-LatMatched-HighB,0.47625,0.12,1.0,0.0,245.7,336.27,164,68,0.0002
 mmlu_pro_t2_3b_4b,"MMLU-Pro (10-Opt) — T2 (3B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,RouteLLM,0.47625,0.12,1.0,0.0,245.7,336.27,164,68,0.0002
 mmlu_pro_t2_3b_4b,"MMLU-Pro (10-Opt) — T2 (3B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,RouteLLM-LatMatched,0.40875,0.0525,0.5363,0.0,131.75,222.32,89,47,0.0006
+mmlu_pro_t2_3b_4b,"MMLU-Pro (10-Opt) — T2 (3B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,RouteLLM-LatMatched-HighB,0.47625,0.12,1.0,0.0,245.7,336.27,164,68,0.0002
 mmlu_pro_t2_3b_4b,"MMLU-Pro (10-Opt) — T2 (3B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,Derailer-Rerailer,0.47625,0.12,1.0,0.0,245.7,336.27,164,68,0.0002
 mmlu_pro_t2_3b_4b,"MMLU-Pro (10-Opt) — T2 (3B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,SEVRA-Always,0.5475,0.19125,1.0,0.0,6682.36,6772.93,192,39,0.0002
 mmlu_pro_t2_3b_4b,"MMLU-Pro (10-Opt) — T2 (3B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,SEVRA-Gated,0.5475,0.19125,1.0,0.0,6682.36,6772.93,192,39,0.0002
@@ -539,8 +575,11 @@ mmlu_pro_t2_17b_4b,"MMLU-Pro (10-Opt) — T2 (1.7B→4B) [ChatML, bs=1]",800,a34
 mmlu_pro_t2_17b_4b,"MMLU-Pro (10-Opt) — T2 (1.7B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,Max-Entropy-LatMatched-HighB,0.4175,0.1175,1.0,8.081,265.69,341.66,131,37,0.0002
 mmlu_pro_t2_17b_4b,"MMLU-Pro (10-Opt) — T2 (1.7B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,Direct-2Head-MLP,0.415,0.115,0.9938,9.223,291.63,367.6,126,34,0.0002
 mmlu_pro_t2_17b_4b,"MMLU-Pro (10-Opt) — T2 (1.7B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,AutoMix,0.47625,0.17625,1.0,0.0,245.7,321.67,188,47,0.0002
+mmlu_pro_t2_17b_4b,"MMLU-Pro (10-Opt) — T2 (1.7B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,AutoMix-LatMatched,0.4,0.1,0.555,0.0,136.36,212.33,105,25,0.0002
+mmlu_pro_t2_17b_4b,"MMLU-Pro (10-Opt) — T2 (1.7B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,AutoMix-LatMatched-HighB,0.47625,0.17625,1.0,0.0,245.7,321.67,188,47,0.0002
 mmlu_pro_t2_17b_4b,"MMLU-Pro (10-Opt) — T2 (1.7B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,RouteLLM,0.47625,0.17625,1.0,0.0,245.7,321.67,188,47,0.0002
 mmlu_pro_t2_17b_4b,"MMLU-Pro (10-Opt) — T2 (1.7B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,RouteLLM-LatMatched,0.39875,0.09875,0.555,0.0,136.36,212.33,108,29,0.0002
+mmlu_pro_t2_17b_4b,"MMLU-Pro (10-Opt) — T2 (1.7B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,RouteLLM-LatMatched-HighB,0.47625,0.17625,1.0,0.0,245.7,321.67,188,47,0.0002
 mmlu_pro_t2_17b_4b,"MMLU-Pro (10-Opt) — T2 (1.7B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,Derailer-Rerailer,0.47625,0.17625,1.0,0.0,245.7,321.67,188,47,0.0002
 mmlu_pro_t2_17b_4b,"MMLU-Pro (10-Opt) — T2 (1.7B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,SEVRA-Always,0.54,0.24,1.0,0.0,7257.21,7333.18,214,22,0.0002
 mmlu_pro_t2_17b_4b,"MMLU-Pro (10-Opt) — T2 (1.7B→4B) [ChatML, bs=1]",800,a341c894d832e5c0,SEVRA-Gated,0.54,0.24,0.9975,0.0,7239.07,7315.04,214,22,0.0002
@@ -571,8 +610,11 @@ ptm_t1_4b_v4,PTM-Single — T1 Closed-Book (4B→4B),800,2b9d89f710111a6a,Max-En
 ptm_t1_4b_v4,PTM-Single — T1 Closed-Book (4B→4B),800,2b9d89f710111a6a,Max-Entropy-LatMatched-HighB,0.18721,-0.00413,0.9988,6.036,75.99,143.96,199,169,0.078384
 ptm_t1_4b_v4,PTM-Single — T1 Closed-Book (4B→4B),800,2b9d89f710111a6a,Direct-2Head-MLP,0.1908,-0.00054,0.1875,0.76,12.08,80.05,28,40,0.54909
 ptm_t1_4b_v4,PTM-Single — T1 Closed-Book (4B→4B),800,2b9d89f710111a6a,AutoMix,0.19134,0.0,0.0,0.0,0.0,67.97,0,0,1.0
+ptm_t1_4b_v4,PTM-Single — T1 Closed-Book (4B→4B),800,2b9d89f710111a6a,AutoMix-LatMatched,0.17011,-0.02123,1.0,0.0,23.37,91.34,236,278,0.0002
+ptm_t1_4b_v4,PTM-Single — T1 Closed-Book (4B→4B),800,2b9d89f710111a6a,AutoMix-LatMatched-HighB,0.17011,-0.02123,1.0,0.0,23.37,91.34,236,278,0.0002
 ptm_t1_4b_v4,PTM-Single — T1 Closed-Book (4B→4B),800,2b9d89f710111a6a,RouteLLM,0.19134,0.0,0.0,0.0,0.0,67.97,0,0,1.0
 ptm_t1_4b_v4,PTM-Single — T1 Closed-Book (4B→4B),800,2b9d89f710111a6a,RouteLLM-LatMatched,0.17011,-0.02123,1.0,0.0,23.37,91.34,236,278,0.0002
+ptm_t1_4b_v4,PTM-Single — T1 Closed-Book (4B→4B),800,2b9d89f710111a6a,RouteLLM-LatMatched-HighB,0.17011,-0.02123,1.0,0.0,23.37,91.34,236,278,0.0002
 ptm_t1_4b_v4,PTM-Single — T1 Closed-Book (4B→4B),800,2b9d89f710111a6a,Derailer-Rerailer,0.18969,-0.00165,0.0225,0.0,0.53,68.5,3,11,0.024195
 ptm_t1_4b_v4,PTM-Single — T1 Closed-Book (4B→4B),800,2b9d89f710111a6a,SEVRA-Always,0.17011,-0.02123,1.0,0.0,23.37,91.34,236,278,0.0002
 ptm_t1_4b_v4,PTM-Single — T1 Closed-Book (4B→4B),800,2b9d89f710111a6a,SEVRA-Gated,0.19134,0.0,0.0,0.0,0.0,67.97,0,0,1.0
@@ -601,8 +643,11 @@ ptm_t2_3b_4b_v4,PTM-Single — T2 Closed-Book (3B→4B),800,2b9d89f710111a6a,Max
 ptm_t2_3b_4b_v4,PTM-Single — T2 Closed-Book (3B→4B),800,2b9d89f710111a6a,Max-Entropy-LatMatched-HighB,0.1747,0.0006,0.9938,6.324,79.87,126.25,274,183,0.811438
 ptm_t2_3b_4b_v4,PTM-Single — T2 Closed-Book (3B→4B),800,2b9d89f710111a6a,Direct-2Head-MLP,0.1751,0.001,0.2213,1.12,16.32,62.7,38,45,0.412118
 ptm_t2_3b_4b_v4,PTM-Single — T2 Closed-Book (3B→4B),800,2b9d89f710111a6a,AutoMix,0.18567,0.01157,0.945,0.0,7.6,53.98,322,263,0.029194
+ptm_t2_3b_4b_v4,PTM-Single — T2 Closed-Book (3B→4B),800,2b9d89f710111a6a,AutoMix-LatMatched,0.18634,0.01223,1.0,0.0,8.04,54.42,338,282,0.025995
+ptm_t2_3b_4b_v4,PTM-Single — T2 Closed-Book (3B→4B),800,2b9d89f710111a6a,AutoMix-LatMatched-HighB,0.18634,0.01223,1.0,0.0,8.04,54.42,338,282,0.025995
 ptm_t2_3b_4b_v4,PTM-Single — T2 Closed-Book (3B→4B),800,2b9d89f710111a6a,RouteLLM,0.18596,0.01186,0.9862,0.0,7.93,54.31,333,278,0.028794
 ptm_t2_3b_4b_v4,PTM-Single — T2 Closed-Book (3B→4B),800,2b9d89f710111a6a,RouteLLM-LatMatched,0.18634,0.01223,1.0,0.0,8.04,54.42,338,282,0.025995
+ptm_t2_3b_4b_v4,PTM-Single — T2 Closed-Book (3B→4B),800,2b9d89f710111a6a,RouteLLM-LatMatched-HighB,0.18634,0.01223,1.0,0.0,8.04,54.42,338,282,0.025995
 ptm_t2_3b_4b_v4,PTM-Single — T2 Closed-Book (3B→4B),800,2b9d89f710111a6a,Derailer-Rerailer,0.18212,0.00801,0.7675,0.0,6.17,52.55,265,229,0.084983
 ptm_t2_3b_4b_v4,PTM-Single — T2 Closed-Book (3B→4B),800,2b9d89f710111a6a,SEVRA-Always,0.15435,-0.01975,1.0,0.0,9.62,56.0,225,279,0.0002
 ptm_t2_3b_4b_v4,PTM-Single — T2 Closed-Book (3B→4B),800,2b9d89f710111a6a,SEVRA-Gated,0.1742,9e-05,0.0037,0.0,0.04,46.42,1,1,1.0
