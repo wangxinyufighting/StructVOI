@@ -1,0 +1,52 @@
+{
+  "mmlu_pro": {
+    "raw": [
+      {
+        "path": "/mnt/local2/wxy/structvoi_cleanroom_1224/structvoi_cleanroom/data/raw/mmlu_pro/test-00000-of-00001.parquet",
+        "bytes": 4144185,
+        "sha256": "0e24a191921c2f453518a537a8b2117bd137e7714d4ef1565e9ba06c1ecb9ad8"
+      }
+    ],
+    "manifest": {
+      "benchmark": "mmlu_pro",
+      "seed": 20261224,
+      "jaccard_threshold": 0.7,
+      "total_records": 2400,
+      "num_clusters": 2337,
+      "counts": {
+        "calib_train": 600,
+        "dev": 600,
+        "sealed_test": 1200
+      },
+      "cluster_counts": {
+        "calib_train": 592,
+        "dev": 578,
+        "sealed_test": 1167
+      }
+    }
+  },
+  "truthfulqa_mc2": {
+    "raw": {
+      "path": "/mnt/local2/wxy/structvoi_cleanroom_1224/structvoi_cleanroom/data/raw/truthfulqa/mc_validation.parquet",
+      "bytes": 271033,
+      "sha256": "23f08e230ca4ed66babf3a72419af7cbde1f3d734dd396ac4cf6d088bd162afd"
+    },
+    "manifest": {
+      "benchmark": "truthfulqa_mc2",
+      "seed": 20261224,
+      "jaccard_threshold": 0.7,
+      "total_records": 474,
+      "num_clusters": 469,
+      "counts": {
+        "calib_train": 118,
+        "dev": 95,
+        "sealed_test": 261
+      },
+      "cluster_counts": {
+        "calib_train": 117,
+        "dev": 93,
+        "sealed_test": 259
+      }
+    }
+  }
+}

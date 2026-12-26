@@ -1,0 +1,103 @@
+{
+  "cmb_multi": {
+    "benchmark": "cmb_multi",
+    "seed": 20261224,
+    "jaccard_threshold": 0.7,
+    "total_records": 5465,
+    "num_clusters": 5129,
+    "counts": {
+      "calib_train": 1366,
+      "dev": 1366,
+      "sealed_test": 2733
+    },
+    "cluster_counts": {
+      "calib_train": 1294,
+      "dev": 1273,
+      "sealed_test": 2562
+    }
+  },
+  "cmb_multi_track3_kb": {
+    "total_kb_input": 37405,
+    "retained": 36737,
+    "removed_exact": 67,
+    "removed_near_duplicate": 601,
+    "max_jaccard_cutoff": 0.5,
+    "low_overlap_retained": 35833
+  },
+  "multirc": {
+    "benchmark": "multirc",
+    "seed": 20261224,
+    "jaccard_threshold": 0.7,
+    "total_records": 4069,
+    "num_clusters": 509,
+    "counts": {
+      "calib_train": 1019,
+      "dev": 1021,
+      "sealed_test": 2029
+    },
+    "cluster_counts": {
+      "calib_train": 126,
+      "dev": 122,
+      "sealed_test": 261
+    }
+  },
+  "ptm_single": {
+    "benchmark": "ptm_single",
+    "seed": 20261224,
+    "jaccard_threshold": 0.7,
+    "total_records": 4000,
+    "num_clusters": 3997,
+    "counts": {
+      "calib_train": 1000,
+      "dev": 1000,
+      "sealed_test": 2000
+    },
+    "cluster_counts": {
+      "calib_train": 999,
+      "dev": 1000,
+      "sealed_test": 1998
+    }
+  },
+  "ptm_single_track3_kb": {
+    "total_kb_input": 50566,
+    "retained": 50287,
+    "removed_exact": 0,
+    "removed_near_duplicate": 279,
+    "max_jaccard_cutoff": 0.5,
+    "low_overlap_retained": 50048
+  },
+  "ptm_multi": {
+    "benchmark": "ptm_multi",
+    "seed": 20261224,
+    "jaccard_threshold": 0.7,
+    "total_records": 1000,
+    "num_clusters": 1000,
+    "counts": {
+      "calib_train": 100,
+      "dev": 100,
+      "sealed_test": 800
+    },
+    "cluster_counts": {
+      "calib_train": 100,
+      "dev": 100,
+      "sealed_test": 800
+    }
+  },
+  "qampari": {
+    "benchmark": "qampari",
+    "seed": 20261224,
+    "jaccard_threshold": 0.7,
+    "total_records": 2000,
+    "num_clusters": 1991,
+    "counts": {
+      "calib_train": 500,
+      "dev": 500,
+      "sealed_test": 1000
+    },
+    "cluster_counts": {
+      "calib_train": 500,
+      "dev": 494,
+      "sealed_test": 997
+    }
+  }
+}

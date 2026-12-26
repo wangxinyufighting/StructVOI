@@ -1,0 +1,32 @@
+{
+  "cmb_train": {
+    "source": "cleanroom_raw",
+    "path": "/mnt/local2/wxy/structvoi_cleanroom_1224/structvoi_cleanroom/data/raw/cmb/CMB-train-merge.json",
+    "bytes": 148473163,
+    "sha256": "6539cb96d81e0672d18b0ea255b2f040dda2ec90095916d7620969d0ce8eb01d"
+  },
+  "ptm_prescriptions": {
+    "source": "cleanroom_raw",
+    "path": "/mnt/local2/wxy/structvoi_cleanroom_1224/structvoi_cleanroom/data/raw/ptm/prescriptions.txt",
+    "bytes": 18155992,
+    "sha256": "601683370e04ea9a7d17804c041f3e8c58f9bd7be1bf1eeb970adec00dd4484a"
+  },
+  "ptm_herbs_vocab": {
+    "source": "verified_raw:/mnt/local2/wxy/data/中医知识图谱/PTM-master/PTM-master/data/herbs_contains.txt",
+    "path": "/mnt/local2/wxy/structvoi_cleanroom_1224/structvoi_cleanroom/data/raw/ptm/herbs_contains.txt",
+    "bytes": 6988,
+    "sha256": "34916f76bdec5722bf58ad2b4140a0a8a2cd763af68ef7ad39af17fe1efa6477"
+  },
+  "qampari_dev_data.jsonl": {
+    "source": "cleanroom_raw",
+    "path": "/mnt/local2/wxy/structvoi_cleanroom_1224/structvoi_cleanroom/data/raw/qampari/dev_data.jsonl",
+    "bytes": 12129126,
+    "sha256": "2d15cb441017f0bd4cbc40086ed04a77604c2cad94388acdfb9f6141e69e6de3"
+  },
+  "qampari_test_data.jsonl": {
+    "source": "cleanroom_raw",
+    "path": "/mnt/local2/wxy/structvoi_cleanroom_1224/structvoi_cleanroom/data/raw/qampari/test_data.jsonl",
+    "bytes": 11854467,
+    "sha256": "82bc76c6aa15139b3e996e3430785059afd86ade454e8bf942e0086bb8af3860"
+  }
+}

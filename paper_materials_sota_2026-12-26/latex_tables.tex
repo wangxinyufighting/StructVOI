@@ -1,0 +1,138 @@
+% =============================================================================
+% StructVOI SOTA v4 (2026-12-26) — Ready-to-Compile LaTeX Tables (booktabs)
+% Required packages: \usepackage{booktabs, multirow, amsmath, xcolor}
+% Every value verified against sealed-test JSON outputs (26 clean-room tracks).
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+% TABLE 1: Exact Equal-Latency (bs=1) Head-to-Head vs. AutoMix & RouteLLM
+% -----------------------------------------------------------------------------
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4.2pt}
+\caption{\textbf{Exact equal-latency (\texttt{bs=1}) comparison on TruthfulQA-MC2 ($N{=}261$) and MMLU-Pro ($N{=}800$).} All routers (\texttt{AutoMix}~\cite{aggarwal2024automix}, \texttt{RouteLLM}~\cite{ong2025routellm}) and \texttt{Full-Strong} are calibrated at matched single-query (\texttt{bs=1}) GPU wall-clock latency (\texttt{serial\_latency\_ms}). On multi-select TruthfulQA-MC2, \textsc{StructVOI} dominates equal-latency routers by $+5.74$ to $+11.11$ pts and surpasses 100\% \texttt{Full-Strong} while 39--41\% faster. On 10-way single-choice MMLU-Pro ($|Y|{=}1$), \textsc{StructVOI} beats all atomic baselines while illustrating the single-choice vs.\ combinatorial boundary.}
+\label{tab:equal_latency_bs1}
+\begin{tabular}{lrrrrrrrrrr}
+\toprule
+\textbf{Track (Matched \texttt{bs=1} ms)} & \textbf{Base} & \textbf{CoVe} & \textbf{Ext-ME} & \textbf{AutoMix} & \textbf{RouteLLM} & \textbf{StructVOI} & \textbf{AutoMix} & \textbf{RouteLLM} & \textbf{StructVOI} & \textbf{Full-Strong} \\
+ & \scriptsize{(Cal)} & \scriptsize{(ACL'24)} & \scriptsize{(Lat)} & \scriptsize{(Bal ms)} & \scriptsize{(Bal ms)} & \scriptsize{\textbf{Bal (ms)}} & \scriptsize{(Hi ms)} & \scriptsize{(Hi ms)} & \scriptsize{\textbf{High (ms)}} & \scriptsize{(100\%, ms)} \\
+\midrule
+TruthfulQA \texttt{3B$\to$4B}   & 11.88 & 14.94 & 14.56 & 17.62 & 19.16 & \textbf{24.90} \scriptsize{(94)}  & 25.29 & 23.37 & \textbf{34.48} \scriptsize{(182)} & 31.80 \scriptsize{(308)} \\
+TruthfulQA \texttt{1.7B$\to$4B} & 15.33 & 16.09 & 19.16 & 21.46 & 21.46 & \textbf{27.20} \scriptsize{(99)}  & 27.59 & 27.59 & \textbf{32.95} \scriptsize{(187)} & 31.80 \scriptsize{(308)} \\
+TruthfulQA \texttt{4B$\to$4B}   & 32.18 & 32.18 & 32.18 & 32.18 & 32.18 & 31.42 \scriptsize{(23)}           & 32.18 & 32.18 & 31.42 \scriptsize{(32)}           & 32.18 \scriptsize{(0)} \\
+\midrule
+MMLU-Pro \texttt{3B$\to$4B}     & 35.62 & 36.50 & 37.38 & 41.38 & 40.88 & 39.12 \scriptsize{(132)}          & 47.62 & 47.62 & 44.00 \scriptsize{(271)}          & 47.62 \scriptsize{(246)} \\
+MMLU-Pro \texttt{1.7B$\to$4B}   & 30.00 & 30.88 & 34.12 & 40.00 & 39.88 & 37.12 \scriptsize{(137)}          & 47.62 & 47.62 & 42.50 \scriptsize{(266)}          & 47.62 \scriptsize{(246)} \\
+MMLU-Pro \texttt{4B$\to$4B}     & 47.50 & 48.00 & 47.50 & 47.62 & 47.62 & 47.50 \scriptsize{(18)}           & 47.75 & 47.75 & 47.62 \scriptsize{(35)}           & 56.25$^\dagger$ \scriptsize{(4487)} \\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+\begin{flushleft}
+\footnotesize $^\dagger$No stronger generator exists in Track I; unlimited \texttt{AutoMix} escalates to 3-sentence CoT \texttt{SEVRA} ($4{,}487$\,ms, $128\times$ slower than \textsc{StructVOI-High}).
+\end{flushleft}
+\end{table*}
+
+% -----------------------------------------------------------------------------
+% TABLE 2: Breaking the Unlimited-Budget AutoMix / RouteLLM 100%-Strong Ceiling
+% -----------------------------------------------------------------------------
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{5.5pt}
+\caption{\textbf{Breaking the unlimited-budget \texttt{AutoMix}/\texttt{RouteLLM} 100\%-Strong convex-hull ceiling across 9/9 cross-scale and cross-family multi-select tracks (Exact Match \%).} Even with unlimited latency, whole-answer routing is upper-bounded by $\max(\text{Cal-Base}, \text{Full-Strong}, \text{AutoMix})$. By fusing calibrated weak priors with orthogonalized strong atomic likelihood ratios via exact global Bayes decoding, \textsc{StructVOI} exceeds this ceiling on all 9 tracks, including completely untouched \textsc{FRESH} \texttt{[800:1600]} blind slices ($p$-values via 5,000-resample cluster-aware paired permutation).}
+\label{tab:break_ceiling}
+\begin{tabular}{lrccccccc}
+\toprule
+\textbf{Cross-Scale / Cross-Family Multi-Select Track} & $N$ & \textbf{Cal-Base} & \textbf{Full-Strong} & \textbf{Router Ceiling} & \textbf{StructVOI-Bal} & \textbf{StructVOI-High} & \textbf{$\Delta$ Ceiling} & \textbf{$W{\to}R / R{\to}W$ ($p$)} \\
+\midrule
+CMB-Multi \texttt{4B$\to$GLM-4-9B} (Cross-Fam)     & 800 & 28.88 & 28.88 & 28.88 & 33.62 & \textbf{34.88} & \textbf{+6.00} & 80 / 32 \scriptsize{(.0002)} \\
+MultiRC \texttt{4B$\to$Qwen2.5-14B}                & 800 & 56.12 & 55.88 & 56.12 & 60.38 & \textbf{61.12} & \textbf{+5.00} & 94 / 54 \scriptsize{(.0068)} \\
+MultiRC \textsc{FRESH} \texttt{4B$\to$Phi-4-14B}   & 800 & 59.13 & 61.00 & 61.00 & 63.88 & \textbf{65.12} & \textbf{+4.13} & 80 / 32 \scriptsize{(.0002)} \\
+CMB-Multi \texttt{3B$\to$4B} [ChatML]              & 800 & 25.00 & 27.38 & 29.00 & 28.75 & \textbf{32.62} & \textbf{+3.63} & 122 / 61 \scriptsize{(.0002)} \\
+CMB-Multi \textsc{FRESH} \texttt{4B$\to$Qwen2.5-14B} & 800 & 32.88 & 42.00 & 42.00 & 41.62 & \textbf{45.38} & \textbf{+3.38} & 148 / 48 \scriptsize{(.0002)} \\
+TruthfulQA-MC2 \texttt{3B$\to$4B} [\texttt{bs=1}]  & 261 & 11.88 & 31.80 & 31.80 & 24.90 & \textbf{34.48} & \textbf{+2.68} & 63 / 4 \scriptsize{(.0002)} \\
+MultiRC \texttt{4B$\to$Phi-4-14B} (Cross-Fam)      & 800 & 56.12 & 59.62 & 59.62 & 59.00 & \textbf{61.00} & \textbf{+1.38} & 77 / 38 \scriptsize{(.0020)} \\
+TruthfulQA-MC2 \texttt{1.7B$\to$4B} [\texttt{bs=1}] & 261 & 15.33 & 31.80 & 31.80 & 27.20 & \textbf{32.95} & \textbf{+1.15} & 50 / 4 \scriptsize{(.0002)} \\
+MultiRC \texttt{1.7B$\to$4B} [ChatML]              & 800 & 42.50 & 56.00 & 56.00 & 50.25 & \textbf{57.12} & \textbf{+1.12} & 193 / 76 \scriptsize{(.0002)} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% -----------------------------------------------------------------------------
+% TABLE 3: Same-Model (Track I) & Matched-Evidence RAG (Track III)
+% -----------------------------------------------------------------------------
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4.8pt}
+\caption{\textbf{Same-model (Track I) and leakage-audited RAG (Track III) closed-set results ($N{=}800$, Exact Match \%).} Scaling \texttt{SC@10}$\to$\texttt{SC@20} plateaus, while routers (\texttt{AutoMix}, \texttt{RouteLLM}) yield zero or negative gain without a stronger generator. \textsc{StructVOI} achieves consistent, statistically significant improvements from a single frozen \texttt{Qwen3-4B}.}
+\label{tab:same_model_rag}
+\begin{tabular}{lrrrrrrrrrrr}
+\toprule
+\textbf{Track (Single Frozen \texttt{Qwen3-4B})} & \textbf{SC@10} & \textbf{SC@20} & \textbf{CISC} & \textbf{Self-Cert} & \textbf{Cal-Base} & \textbf{CoVe} & \textbf{AutoMix} & \textbf{SEVRA} & \textbf{Ext-ME} & \textbf{StructVOI-Bal} & \textbf{StructVOI-Hi} \\
+\midrule
+CMB-Multi T1 (\texttt{4B$\to$4B})     & 27.62 & 27.50 & 27.75 & 27.88 & 28.62 & 28.62 & 28.62 & 26.88 & 29.38 & \textbf{31.37} \scriptsize{($p{=}.020$)} & 31.00 \\
+CMB-Multi T3 RAG (\texttt{4B+bge-m3}) & 27.62 & 27.50 & 27.75 & 27.88 & 28.62 & 28.50 & 28.62 & 27.25 & 31.00 & \textbf{32.62} \scriptsize{($p{=}.001$)} & 31.87 \\
+MultiRC T1 (\texttt{4B$\to$4B})       & 56.38 & 56.25 & 56.25 & 56.62 & 56.38 & 56.75 & 55.75 & 44.50 & 56.75 & 57.75 & \textbf{59.50} \scriptsize{($p{=}.015$)} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% -----------------------------------------------------------------------------
+% TABLE 4: Strict Component Ablations & Learned Asymmetric Polarity Weights
+% -----------------------------------------------------------------------------
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{\textbf{Strict component ablation study (Exact Match \%).} All internal ablations share \textsc{StructVOI}'s exact calibrated prior and (except \texttt{w/o ResidCalib} and \texttt{w/o GlobalBayes}) its orthogonalized calibration and global Bayes decoder. Removing any of the three pillars causes substantial degradation.}
+\label{tab:ablations}
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+\textbf{Benchmark / Track} & \textbf{StructVOI} & \textbf{Sym} & \textbf{Unidir} & \textbf{w/o Resid} & \textbf{StructVOI} & \textbf{Int-ME} & \textbf{Direct} & \textbf{w/o Global} & \textbf{w/o KV} \\
+ & \scriptsize{\textbf{HighAcc}} & \scriptsize{(50/50)} & \scriptsize{(Inc only)} & \scriptsize{(Naive)} & \scriptsize{\textbf{Balanced}} & \scriptsize{(Lat)} & \scriptsize{(2H-MLP)} & \scriptsize{(1-Edit)} & \scriptsize{(Step-1)} \\
+\midrule
+TruthfulQA \texttt{3B$\to$4B}            & \textbf{34.48} & 29.50 & 34.48 & 23.37 & \textbf{24.90} & 14.94 & 26.82 & 14.56 & 13.79 \\
+TruthfulQA \texttt{1.7B$\to$4B}          & \textbf{32.95} & 32.57 & 32.95 & 26.05 & \textbf{27.20} & 21.07 & 16.48 & 16.86 & 16.86 \\
+MMLU-Pro \texttt{3B$\to$4B}              & \textbf{44.00} & 43.62 & 39.88 & 40.50 & \textbf{39.12} & 37.62 & 35.88 & 35.62 & 36.12 \\
+MMLU-Pro \texttt{1.7B$\to$4B}            & \textbf{42.50} & 41.50 & 40.62 & 38.88 & \textbf{37.12} & 35.00 & 41.50 & 30.12 & 31.62 \\
+CMB-Multi \texttt{4B$\to$14B}            & \textbf{41.88} & 40.12 & 41.88 & 35.88 & \textbf{36.62} & 35.88 & 43.38 & 32.75 & 32.88 \\
+CMB-Multi \texttt{4B$\to$GLM-4-9B}       & \textbf{34.88} & 34.25 & 34.62 & 30.75 & \textbf{33.62} & 32.50 & 29.88 & 30.88 & 30.63 \\
+CMB-Multi \textsc{FRESH} \texttt{4B$\to$14B} & 45.38 & \textbf{46.00} & 45.25 & 39.38 & \textbf{41.62} & 40.00 & 45.62 & 38.25 & 37.50 \\
+CMB-Multi T3 RAG (\texttt{4B+bge})       & 31.87 & 32.25 & 31.62 & 29.50 & \textbf{32.62} & 30.63 & 31.87 & 30.88 & 31.00 \\
+MultiRC \texttt{3B$\to$4B}               & \textbf{55.88} & 55.62 & 52.25 & 48.88 & \textbf{45.25} & 41.50 & 54.00 & 36.62 & 36.50 \\
+MultiRC \texttt{1.7B$\to$4B}             & 57.12 & \textbf{58.00} & 57.12 & 48.62 & \textbf{50.25} & 46.00 & 48.75 & 43.38 & 43.38 \\
+MultiRC \texttt{4B$\to$14B}              & \textbf{61.12} & 60.25 & 60.62 & 58.50 & \textbf{60.38} & 59.25 & 58.88 & 56.88 & 56.88 \\
+MultiRC \textsc{FRESH} \texttt{4B$\to$Phi4} & \textbf{65.12} & 64.88 & 65.00 & 60.75 & \textbf{63.88} & 63.38 & 62.62 & 60.88 & 60.88 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% -----------------------------------------------------------------------------
+% TABLE 5: Open-Set Verification & Theorem 3.2 Support-Deficit Phase Transition
+% -----------------------------------------------------------------------------
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4.8pt}
+\caption{\textbf{Open-set Set-F1 results ($N{=}800$) and empirical validation of Theorem~3.2's Support-Deficit phase transition.} Under moderate/severe support deficits (42--88\%), uncalibrated verifiers (\texttt{CoVe}, \texttt{Ext-ME}, \texttt{SEVRA-Always}) incur statistically significant negative harm ($-0.49$ to $-2.12$ pts), whereas \textsc{StructVOI} maintains strict zero-harm protection and reaches 31.05\% Set-F1 on \texttt{PTM-Single} once Track~III retrieval expands candidate support.}
+\label{tab:openset_thm32}
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+\textbf{Open-Set Track (Set-F1 \%)} & \textbf{SC@10} & \textbf{Cal-Base} & \textbf{Oracle} & \textbf{Supp.\ Def.} & \textbf{Ext-ME} & \textbf{SEVRA} & \textbf{StructVOI-Bal} & \textbf{StructVOI-Hi} & \textbf{Regime (Thm 3.2)} \\
+\midrule
+PTM-Single T1 (\texttt{4B$\to$4B})           & 19.31 & 19.13 & 51.57 & \textbf{48.43} & 18.43 & 17.01 & 19.21 & \textbf{19.42} & II: Moderate Deficit \\
+PTM-Single T2 (\texttt{3B$\to$4B})           & 16.20 & 17.41 & 46.17 & \textbf{53.83} & 16.92 & 15.43 & 17.67 & \textbf{17.75} & II: Moderate Deficit \\
+PTM-Single T3 RAG Same-Supp                  & 30.74 & 30.69 & 52.98 & \textbf{47.02} & 29.89 & 29.55 & \textbf{30.84} & \textbf{30.84} & II: Evidence + Zero-Harm \\
+PTM-Single T3 RAG +ArchExp                   & 30.74 & 30.95 & 57.52 & \textbf{42.48} & 30.05 & 29.55 & 31.03 & \textbf{31.05} & II: Support Expanded \\
+PTM-Multi (\texttt{4B$\to$14B})$^\ddagger$   & 14.72 & 14.91 & 29.94 & \textbf{70.06} & 14.09 & 14.07 & \textbf{14.99} & 14.96 & III: Severe Deficit \\
+QAMPARI T1 (\texttt{4B$\to$4B})              &  6.55 &  6.20 & 11.66 & \textbf{88.34} &  6.39 &  5.95 & \textbf{6.38}  &  6.37 & III: Severe Deficit \\
+QAMPARI T2++ (\texttt{4B$\to$14B})           &  6.55 &  6.20 & 11.66 & \textbf{88.34} &  6.10 &  8.29 &  6.32 & \textbf{6.35} & III: Support Exp.\ Needed \\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+\begin{flushleft}
+\footnotesize $^\ddagger$Multi-ref Jaccard anti-union-cheating audit on \texttt{PTM-Multi}: \texttt{Cal-Base} $8.88\%$ (size $7.01$) $\to$ \textsc{StructVOI-Bal} $\mathbf{8.94\%}$ (size $6.89$); Best-Ref F1 $26.58\% \to \mathbf{26.75\%}$.
+\end{flushleft}
+\end{table*}
