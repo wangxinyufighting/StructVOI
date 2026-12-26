@@ -1,0 +1,60 @@
+{
+  "benchmark": "ptm_single_real_t2_3b_to_4b",
+  "solver": "Qwen2.5-3B-Instruct",
+  "verifier": "Qwen3-4B-Instruct-2507",
+  "budget_T": 8,
+  "cal_asym_weights": [
+    0.03311,
+    0.20048
+  ],
+  "sweep": [
+    {
+      "retained_gold_support_frac": 0.25,
+      "n": 800,
+      "u_base": 0.03993,
+      "u_support_oracle": 0.11055,
+      "u_budget_oracle_T8": 0.11053,
+      "u_structvoi": 0.04275,
+      "support_deficit": 0.88945,
+      "budget_deficit": 2e-05,
+      "verifier_gap": 0.06778,
+      "achieved_gain": 0.00281
+    },
+    {
+      "retained_gold_support_frac": 0.5,
+      "n": 800,
+      "u_base": 0.08985,
+      "u_support_oracle": 0.24635,
+      "u_budget_oracle_T8": 0.24362,
+      "u_structvoi": 0.09431,
+      "support_deficit": 0.75365,
+      "budget_deficit": 0.00273,
+      "verifier_gap": 0.14931,
+      "achieved_gain": 0.00446
+    },
+    {
+      "retained_gold_support_frac": 0.75,
+      "n": 800,
+      "u_base": 0.14312,
+      "u_support_oracle": 0.4016,
+      "u_budget_oracle_T8": 0.39274,
+      "u_structvoi": 0.14904,
+      "support_deficit": 0.5984,
+      "budget_deficit": 0.00886,
+      "verifier_gap": 0.2437,
+      "achieved_gain": 0.00593
+    },
+    {
+      "retained_gold_support_frac": 1.0,
+      "n": 800,
+      "u_base": 0.1741,
+      "u_support_oracle": 0.46169,
+      "u_budget_oracle_T8": 0.44002,
+      "u_structvoi": 0.17853,
+      "support_deficit": 0.53831,
+      "budget_deficit": 0.02167,
+      "verifier_gap": 0.26149,
+      "achieved_gain": 0.00442
+    }
+  ]
+}
