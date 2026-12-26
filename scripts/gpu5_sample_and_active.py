@@ -52,7 +52,11 @@ def load_split_records(
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["sample", "active_sevra", "strong_full"], required=True)
-    parser.add_argument("--benchmark", choices=["cmb_multi", "multirc", "ptm_single", "ptm_multi", "qampari"], required=True)
+    parser.add_argument(
+        "--benchmark",
+        choices=["cmb_multi", "multirc", "mmlu_pro", "truthfulqa_mc2", "ptm_single", "ptm_multi", "qampari"],
+        required=True,
+    )
     parser.add_argument("--model-path", required=True)
     parser.add_argument("--run-tag", required=True)
     parser.add_argument("--n-samples", type=int, default=10)
@@ -145,7 +149,7 @@ def main() -> None:
         assert args.base_samples_jsonl and args.base_samples_jsonl.exists(), "Need --base-samples-jsonl"
         base_rows = [json.loads(line) for line in args.base_samples_jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
         init_ans: dict[str, list[str]] = {}
-        is_closed = args.benchmark in ("cmb_multi", "multirc")
+        is_closed = args.benchmark in ("cmb_multi", "multirc", "mmlu_pro", "truthfulqa_mc2")
         for row in base_rows:
             trajs = [frozenset(t["parsed"]) for t in row["trajectories"] if t["parsed"]]
             if not trajs:

@@ -18,8 +18,10 @@ from structvoi.data.multirc import parse_multirc_parquets
 from structvoi.data.parsers import (
     TCM_CMB_SUBCATEGORIES,
     parse_cmb_multi,
+    parse_mmlu_pro_parquets,
     parse_ptm_prescriptions,
     parse_qampari_jsonl,
+    parse_truthfulqa_mc2_parquet,
 )
 from structvoi.data.splits import audit_kb_leakage, build_clean_room_splits
 
@@ -121,6 +123,46 @@ def ingest_multirc(raw_dir: Path) -> list[dict[str, Any]]:
     return infos
 
 
+def ingest_mmlu_pro(raw_dir: Path) -> list[dict[str, Any]]:
+    dest_dir = raw_dir / "mmlu_pro"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    cache_root = Path.home() / ".cache" / "huggingface" / "hub" / "datasets--TIGER-Lab--MMLU-Pro"
+    found = sorted(cache_root.rglob("*test*.parquet")) if cache_root.exists() else []
+    if not found:
+        if os.environ.get("USE_HF_MIRROR") == "1":
+            os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+        from huggingface_hub import hf_hub_download
+
+        p = Path(hf_hub_download("TIGER-Lab/MMLU-Pro", "data/test-00000-of-00001.parquet", repo_type="dataset"))
+        found.append(p)
+    infos = []
+    for p in found:
+        dst = dest_dir / p.name
+        if not dst.exists():
+            shutil.copy2(p, dst)
+        infos.append({"path": str(dst), "bytes": dst.stat().st_size, "sha256": sha256_file(dst)})
+    return infos
+
+
+def ingest_truthfulqa_mc2(raw_dir: Path) -> dict[str, Any]:
+    dest = raw_dir / "truthfulqa" / "mc_validation.parquet"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not dest.exists() or dest.stat().st_size < 100:
+        if os.environ.get("USE_HF_MIRROR") == "1":
+            os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+        from huggingface_hub import hf_hub_download
+
+        p = Path(
+            hf_hub_download(
+                "truthfulqa/truthful_qa",
+                "multiple_choice/validation-00000-of-00001.parquet",
+                repo_type="dataset",
+            )
+        )
+        shutil.copy2(p, dest)
+    return {"path": str(dest), "bytes": dest.stat().st_size, "sha256": sha256_file(dest)}
+
+
 def extract_clean_cmb_single_kb(raw_json_path: Path, eval_texts: list[str], out_path: Path) -> dict[str, Any]:
     data = json.loads(raw_json_path.read_text(encoding="utf-8"))
     kb = []
@@ -206,6 +248,20 @@ def main() -> None:
             )
         except Exception as exc:
             print(f"[WARN] QAMPARI {split_file} ingest failed: {exc}", flush=True)
+
+    # 5. MMLU-Pro (NeurIPS 2024, 10-option mutually exclusive — cached locally!)
+    try:
+        raw_manifest["mmlu_pro"] = ingest_mmlu_pro(raw_dir)
+        print("[OK] MMLU-Pro parquet files:", len(raw_manifest["mmlu_pro"]), flush=True)
+    except Exception as exc:
+        print(f"[WARN] MMLU-Pro ingest failed: {exc}", flush=True)
+
+    # 6. TruthfulQA-MC2 (ACL 2022, multi-true factuality)
+    try:
+        raw_manifest["truthfulqa_mc2"] = ingest_truthfulqa_mc2(raw_dir)
+        print("[OK] TruthfulQA-MC2 parquet ingested.", flush=True)
+    except Exception as exc:
+        print(f"[WARN] TruthfulQA-MC2 ingest failed: {exc}", flush=True)
 
     (manifest_dir / "raw_sha256.json").write_text(
         json.dumps(raw_manifest, indent=2, ensure_ascii=False), encoding="utf-8"
@@ -295,6 +351,31 @@ def main() -> None:
         )
         summary["qampari"] = q_bundle.manifest
         print("[OK] QAMPARI:", q_bundle.manifest["counts"], flush=True)
+
+    # Split 5: MMLU-Pro (10-option mutually exclusive stratified across all 14 domains)
+    if (raw_dir / "mmlu_pro").exists() and list((raw_dir / "mmlu_pro").glob("*.parquet")):
+        mp_recs = parse_mmlu_pro_parquets(raw_dir / "mmlu_pro", max_records=2400, seed=20261224)
+        print(f"[PARSE] MMLU-Pro stratified total={len(mp_recs)}", flush=True)
+        mp_bundle = build_clean_room_splits(
+            "mmlu_pro", mp_recs, ratios=(0.25, 0.25, 0.50),
+            jaccard_threshold=0.70, seed=20261224,
+            processed_dir=proc_dir, sealed_vault_dir=vault_dir,
+        )
+        summary["mmlu_pro"] = mp_bundle.manifest
+        print("[OK] MMLU-Pro:", mp_bundle.manifest["counts"], flush=True)
+
+    # Split 6: TruthfulQA-MC2 (multi-true factuality, 3..7 options)
+    tqa_pq = raw_dir / "truthfulqa" / "mc_validation.parquet"
+    if tqa_pq.exists():
+        tqa_recs = parse_truthfulqa_mc2_parquet(tqa_pq, min_options=3, max_options=7, seed=20261224)
+        print(f"[PARSE] TruthfulQA-MC2 total={len(tqa_recs)}", flush=True)
+        tqa_bundle = build_clean_room_splits(
+            "truthfulqa_mc2", tqa_recs, ratios=(0.25, 0.20, 0.55),
+            jaccard_threshold=0.70, seed=20261224,
+            processed_dir=proc_dir, sealed_vault_dir=vault_dir,
+        )
+        summary["truthfulqa_mc2"] = tqa_bundle.manifest
+        print("[OK] TruthfulQA-MC2:", tqa_bundle.manifest["counts"], flush=True)
 
     (manifest_dir / "cleanroom_splits_summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"

@@ -45,7 +45,7 @@ SPLIT_SENTINEL = "<<<STRUCTVOI_ATOM_SPLIT>>>"
 
 
 def build_atomic_polarity_prompts(
-    task_type: Literal["closed_zh", "closed_en", "open_zh", "open_en"],
+    task_type: Literal["closed_zh", "closed_en", "single_en", "open_zh", "open_en"],
     question: str,
     atom: str,
     evidence: str | None = None,
@@ -90,6 +90,19 @@ def build_atomic_polarity_prompts(
             f"\nTarget Candidate: {atom_disp}\n"
             f"Question: Should this candidate be EXCLUDED from the correct answer set? Reply Yes or No.\nAnswer:"
         )
+    elif task_type == "single_en":
+        prefix = (
+            f"Determine whether the target option is the SINGLE best correct answer among all options below."
+            f"{ev_block}\nQuestion: {question.strip()}{opts_block}\n"
+        )
+        inc_suffix = (
+            f"\nTarget Option: {atom_disp}\n"
+            f"Question: Is this option the SINGLE correct answer? Reply Yes or No.\nAnswer:"
+        )
+        exc_suffix = (
+            f"\nTarget Option: {atom_disp}\n"
+            f"Question: Should this option be EXCLUDED as incorrect? Reply Yes or No.\nAnswer:"
+        )
     else:  # open_en (QAMPARI)
         prefix = (
             f"Determine whether each candidate entity belongs to the answer set for the question below."
@@ -108,7 +121,7 @@ def build_atomic_polarity_prompts(
 
 def build_chat_atomic_polarity_prompts(
     tokenizer: Any,
-    task_type: Literal["closed_zh", "closed_en", "open_zh", "open_en"],
+    task_type: Literal["closed_zh", "closed_en", "single_en", "open_zh", "open_en"],
     question: str,
     atoms: Sequence[str],
     evidence: str | None = None,
@@ -160,8 +173,11 @@ def build_chat_atomic_polarity_prompts(
         sys_msg = "你是严谨的中医临床处方专家。请根据临床主治（及参考医案）判断指定中药是否适合纳入核心处方。只输出一个字：“是”或“否”。"
         shared_user = f"{ev_block}临床主治：{question.strip()}"
     elif task_type == "closed_en":
-        sys_msg = "You are a rigorous reading comprehension expert. Consider the passage, question, and all candidate answers together to judge whether a target candidate is correct (one or more may be correct). Reply with a single word: Yes or No."
+        sys_msg = "You are a rigorous expert evaluator. Consider the question and all candidate answers together to judge whether a target candidate is correct (one or more may be correct). Reply with a single word: Yes or No."
         shared_user = f"{ev_block}{question.strip()}{opts_block}"
+    elif task_type == "single_en":
+        sys_msg = "You are a rigorous academic expert. Consider the question and ALL candidate options A-J together to judge whether the specified option is the SINGLE best correct answer. Reply with a single word: Yes or No."
+        shared_user = f"{ev_block}Question: {question.strip()}{opts_block}"
     else:
         sys_msg = "You are a rigorous factual knowledge expert. Judge whether the candidate entity belongs to the true answer set for the question. Reply with a single word: Yes or No."
         shared_user = f"{ev_block}Question: {question.strip()}"
@@ -177,6 +193,9 @@ def build_chat_atomic_polarity_prompts(
         elif task_type == "closed_en":
             inc_q = f"Should candidate \"{disp}\" be INCLUDED in the correct answer set? Reply ONLY Yes or No:"
             exc_q = f"Should candidate \"{disp}\" be EXCLUDED from the correct answer set? Reply ONLY Yes or No:"
+        elif task_type == "single_en":
+            inc_q = f"Is option \"{disp}\" the SINGLE best correct answer among all options? Reply ONLY Yes or No:"
+            exc_q = f"Should option \"{disp}\" be EXCLUDED as incorrect among all options? Reply ONLY Yes or No:"
         else:
             inc_q = f"Should entity \"{disp}\" be INCLUDED in the answer set? Reply ONLY Yes or No:"
             exc_q = f"Should entity \"{disp}\" be EXCLUDED from the answer set? Reply ONLY Yes or No:"
@@ -308,7 +327,7 @@ class PrefixCachedAtomicVerifier:
 
     def probe_atoms_with_shared_prefix(
         self,
-        task_type: Literal["closed_zh", "closed_en", "open_zh", "open_en"],
+        task_type: Literal["closed_zh", "closed_en", "single_en", "open_zh", "open_en"],
         question: str,
         atoms: Sequence[str],
         evidence: str | None = None,

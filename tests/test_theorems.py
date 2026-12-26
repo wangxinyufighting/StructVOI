@@ -449,4 +449,14 @@ def test_confidence_multimodal_closed_belief_breaks_entropy_degeneracy() -> None
         gamma_set=0.5, gamma_marg=0.4, gamma_conf=0.8, conf_score=-1.5, use_log_set=True,
     )
     # Identical 10/10 unanimous trajectories MUST have strictly sharper MAP prob under high generative confidence
-    assert float(b_hi.probs.max()) > float(b_lo.probs.max()) + 0.25
+    assert float(b_hi.probs.max()) > float(b_lo.probs.max()) + 0.08
+
+    # Regression check: low confidence (conf_score < 0) must NEVER invert a 6/10 vs 4/10 majority vote!
+    lsets_10 = [frozenset({i}) for i in range(10)]
+    trajs_split = [frozenset({0})] * 6 + [frozenset({1})] * 4
+    b_split = ClosedSetBelief.from_trajectories(
+        list("ABCDEFGHIJ"), trajs_split, lsets_10,
+        gamma_set=0.45, gamma_marg=0.0, gamma_conf=0.85, conf_score=-2.5, use_log_set=True,
+    )
+    a_map, _ = decode_closed_set_map(b_split)
+    assert a_map == frozenset({0}), f"Low-confidence prior inverted majority vote! Got {a_map}"

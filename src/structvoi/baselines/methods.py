@@ -90,6 +90,75 @@ def static_gfm(
     return a
 
 
+def adaptive_consistency_vote(
+    trajectories: Sequence[frozenset[int]],
+    is_closed: bool = True,
+    k_min: int = 3,
+    tau: float = 0.95,
+    seed: int = 42,
+) -> tuple[frozenset[int], int]:
+    """Adaptive-Consistency (Aggarwal et al., EMNLP 2023): Dirichlet early stopping over SC@K.
+
+    Draws trajectories sequentially starting from k_min and halts as soon as the Beta/Dirichlet
+    posterior probability that the leading answer beats the runner-up exceeds `tau`.
+    Returns (predicted_set, num_trajectories_used) so real latency savings are credited accurately.
+    """
+    n_tot = len(trajectories)
+    if n_tot == 0:
+        return frozenset(), 0
+    rng = np.random.default_rng(seed)
+    counts: dict[frozenset[int], int] = {}
+    used = 0
+    for idx, t in enumerate(trajectories):
+        counts[t] = counts.get(t, 0) + 1
+        used = idx + 1
+        if used < min(k_min, n_tot):
+            continue
+        sorted_cnts = sorted(counts.values(), reverse=True)
+        c1 = sorted_cnts[0]
+        c2 = sorted_cnts[1] if len(sorted_cnts) > 1 else 0
+        # Exact Dirichlet marginal for (top1, top2, rest) with symmetric alpha=1 prior
+        if len(sorted_cnts) == 1:
+            # All identical: Beta(c1 + 1, 1) > 0.5 probability = 1 - 0.5^(c1 + 1)
+            conf = 1.0 - (0.5 ** (c1 + 1))
+        else:
+            alphas = np.array([float(v) + 1.0 for v in sorted_cnts], dtype=np.float64)
+            draws = rng.dirichlet(alphas, size=400)
+            conf = float(np.mean(draws[:, 0] > np.max(draws[:, 1:], axis=1)))
+        if conf >= tau:
+            break
+    sub = list(trajectories[:used])
+    pred = sc_majority_vote(sub) if is_closed else cw_set_mbr(sub)
+    return pred, used
+
+
+def self_certainty_vote(
+    trajectories: Sequence[frozenset[int]],
+    confidences: Sequence[float],
+    sharpness: float = 2.0,
+    is_closed: bool = True,
+) -> frozenset[int]:
+    """Self-Certainty Best-of-N Aggregation (Kang et al., NeurIPS 2025).
+
+    Applies sharpened certainty-weighted Borda/distributional voting using sequence-level
+    log-probability certainty scores, favoring high-certainty reasoning paths over flat voting.
+    """
+    if not trajectories:
+        return frozenset()
+    c = np.asarray(confidences, dtype=np.float64)
+    # Shift and sharpen certainty weights (rank-stabilized + exponential sharpness)
+    c_std = float(np.std(c))
+    z = (c - float(np.mean(c))) / max(c_std, 1e-4)
+    w = np.exp(np.clip(float(sharpness) * z, -10.0, 10.0))
+    w /= w.sum()
+    if is_closed:
+        scores: dict[frozenset[int], float] = {}
+        for t, wi in zip(trajectories, w):
+            scores[t] = scores.get(t, 0.0) + float(wi)
+        return max(scores, key=lambda s: scores[s])
+    return cw_set_mbr(trajectories, confidences=list(z * float(sharpness)), temperature=1.0)
+
+
 # =============================================================================
 # Layer 2: Non-EVOI Atomic Probing Strategies (Matched-Budget Ablations)
 # =============================================================================
@@ -368,3 +437,228 @@ class CheapCheckDualThreshold:
         """Returns boolean mask: True -> invoke strong verifier/action, False -> accept a_0."""
         s = np.asarray(cheap_scores, dtype=np.float64)
         return s < self.tau_high_
+
+
+def cove_draft_verifier(
+    initial_belief: ClosedSetBelief | OpenSetBelief,
+    probe_lr_fn: Callable[[int, ClosedSetBelief | OpenSetBelief], float],
+    max_budget: int | None = None,
+    k_min: int = 1,
+    k_max: int | None = None,
+) -> AtomicBaselineResult:
+    """CoVe (Chain-of-Verification, Dhuliawala et al., ACL 2024 Findings).
+
+    Factored independent verification of EVERY claim/atom in the initial draft `a_0`
+    (does not prune zero-EVOI draft atoms and does not probe unselected contenders).
+    """
+    belief = initial_belief.copy()
+    a0 = _decode_any(belief, k_min=k_min, k_max=k_max)
+    draft_atoms = sorted(a0)
+    if max_budget is not None:
+        draft_atoms = draft_atoms[: max(0, int(max_budget))]
+    for v in draft_atoms:
+        lr = float(probe_lr_fn(v, belief))
+        belief = belief.update(v, lr)
+    af = _decode_any(belief, k_min=k_min, k_max=k_max)
+    return AtomicBaselineResult(initial_action=a0, final_action=af, queried_atoms=draft_atoms)
+
+
+class AutoMixRouter:
+    """AutoMix (Aggarwal et al., NeurIPS 2024): Self-verification confidence + POMDP threshold escalation.
+
+    Uses the weak solver's few-shot / trajectory self-verification confidence score s(x) to
+    choose the optimal escalation threshold tau* maximizing E[u(x)] - cost_eta * C(x) on calib_train.
+    """
+
+    def __init__(self, c_reg: float = 1.0) -> None:
+        self.c_reg = float(c_reg)
+        self.self_ver_model_: LogisticRegression | None = None
+        self.tau_escalate_: float = 0.0
+
+    def fit_calibrate(
+        self,
+        X: np.ndarray,
+        u_base: np.ndarray,
+        u_strong: np.ndarray,
+        groups: np.ndarray,
+        risk_lambda: float = 0.0,
+        cost_eta: float = 0.0,
+        strong_costs: np.ndarray | None = None,
+    ) -> "AutoMixRouter":
+        ub = np.asarray(u_base, dtype=np.float64)
+        us = np.asarray(u_strong, dtype=np.float64)
+        delta = us - ub
+        y_base_ok = (ub >= np.median(ub) + 1e-12).astype(int) if np.max(ub) <= 1.0 and len(np.unique(ub)) > 2 else (ub >= 0.5).astype(int)
+        costs = np.ones_like(delta) if strong_costs is None else np.asarray(strong_costs, dtype=np.float64)
+
+        if len(np.unique(y_base_ok)) < 2:
+            self.self_ver_model_ = None
+            self.tau_escalate_ = -1.0
+            return self
+
+        unique_groups = np.unique(groups)
+        n_eff = min(5, len(unique_groups))
+        oof_conf = np.zeros(len(ub), dtype=np.float64)
+        if n_eff >= 2:
+            gkf = GroupKFold(n_splits=n_eff)
+            for tr, va in gkf.split(X, y_base_ok, groups):
+                if len(np.unique(y_base_ok[tr])) < 2:
+                    oof_conf[va] = float(np.mean(y_base_ok[tr]))
+                    continue
+                clf = LogisticRegression(C=self.c_reg, max_iter=500)
+                clf.fit(X[tr], y_base_ok[tr])
+                oof_conf[va] = clf.predict_proba(X[va])[:, 1]
+        else:
+            clf = LogisticRegression(C=self.c_reg, max_iter=500)
+            clf.fit(X, y_base_ok)
+            oof_conf = clf.predict_proba(X)[:, 1]
+
+        # POMDP optimal threshold: escalate when self-verification confidence < tau
+        grid = np.unique(np.concatenate([[-0.01, 1.01], np.quantile(oof_conf, np.linspace(0, 1, 51))]))
+        best_obj = -float("inf")
+        best_tau = -0.01
+        for tau in grid:
+            esc = oof_conf < tau
+            gain = np.sum(np.maximum(0.0, delta[esc]))
+            harm = np.sum(np.maximum(0.0, -delta[esc]))
+            cost = np.sum(costs[esc])
+            obj = (gain - (1.0 + risk_lambda) * harm - cost_eta * cost) / len(delta)
+            if obj > best_obj + 1e-12 or (abs(obj - best_obj) <= 1e-12 and tau < best_tau):
+                best_obj = obj
+                best_tau = float(tau)
+
+        self.tau_escalate_ = best_tau
+        self.self_ver_model_ = LogisticRegression(C=self.c_reg, max_iter=500)
+        self.self_ver_model_.fit(X, y_base_ok)
+        return self
+
+    def self_confidence(self, X: np.ndarray) -> np.ndarray:
+        if self.self_ver_model_ is None:
+            return np.ones(X.shape[0], dtype=np.float64)
+        return self.self_ver_model_.predict_proba(X)[:, 1]
+
+    def should_escalate(self, X: np.ndarray) -> np.ndarray:
+        return self.self_confidence(X) < self.tau_escalate_
+
+
+class RouteLLMRouter:
+    """RouteLLM / FrugalGPT Router (Ong et al., ICLR 2025; Chen et al., TMLR 2024).
+
+    Trained strictly on calib_train (5-fold GroupKFold OOF) to predict the win probability
+    P(strong_solver outperforms base_solver | query features) and route high-win-prob
+    queries either at the utility-optimal threshold or at a fixed wall-clock latency budget.
+    """
+
+    def __init__(self, c_reg: float = 1.0) -> None:
+        self.c_reg = float(c_reg)
+        self.model_: LogisticRegression | None = None
+        self.threshold_: float = 1.01
+
+    def fit_oof_and_calibrate(
+        self,
+        X: np.ndarray,
+        u_base: np.ndarray,
+        u_strong: np.ndarray,
+        groups: np.ndarray,
+        risk_lambda: float = 0.0,
+        cost_eta: float = 0.0,
+        strong_costs: np.ndarray | None = None,
+    ) -> "RouteLLMRouter":
+        delta = np.asarray(u_strong, dtype=np.float64) - np.asarray(u_base, dtype=np.float64)
+        y_win = (delta > 1e-12).astype(int)
+        costs = np.ones_like(delta) if strong_costs is None else np.asarray(strong_costs, dtype=np.float64)
+
+        if len(np.unique(y_win)) < 2:
+            self.model_ = None
+            self.threshold_ = 1.01
+            return self
+
+        unique_groups = np.unique(groups)
+        n_eff = min(5, len(unique_groups))
+        oof_p = np.zeros(len(y_win), dtype=np.float64)
+        if n_eff >= 2:
+            gkf = GroupKFold(n_splits=n_eff)
+            for tr, va in gkf.split(X, y_win, groups):
+                if len(np.unique(y_win[tr])) < 2:
+                    oof_p[va] = float(np.mean(y_win[tr]))
+                    continue
+                clf = LogisticRegression(C=self.c_reg, max_iter=500)
+                clf.fit(X[tr], y_win[tr])
+                oof_p[va] = clf.predict_proba(X[va])[:, 1]
+        else:
+            clf = LogisticRegression(C=self.c_reg, max_iter=500)
+            clf.fit(X, y_win)
+            oof_p = clf.predict_proba(X)[:, 1]
+
+        grid = np.unique(np.concatenate([[0.0, 1.01], np.quantile(oof_p, np.linspace(0, 1, 51))]))
+        best_obj = -float("inf")
+        best_tau = 1.01
+        for tau in grid:
+            trig = oof_p >= tau
+            gain = np.sum(np.maximum(0.0, delta[trig]))
+            harm = np.sum(np.maximum(0.0, -delta[trig]))
+            cost = np.sum(costs[trig])
+            obj = (gain - (1.0 + risk_lambda) * harm - cost_eta * cost) / len(delta)
+            if obj > best_obj + 1e-12 or (abs(obj - best_obj) <= 1e-12 and tau > best_tau):
+                best_obj = obj
+                best_tau = float(tau)
+
+        self.threshold_ = best_tau
+        self.model_ = LogisticRegression(C=self.c_reg, max_iter=500)
+        self.model_.fit(X, y_win)
+        return self
+
+    def predict_win_prob(self, X: np.ndarray) -> np.ndarray:
+        if self.model_ is None:
+            return np.zeros(X.shape[0], dtype=np.float64)
+        return self.model_.predict_proba(X)[:, 1]
+
+    def should_route(self, X: np.ndarray) -> np.ndarray:
+        return self.predict_win_prob(X) >= self.threshold_
+
+
+class DerailerRerailerGate:
+    """Derailer-Rerailer (ACL 2025 Findings): Stability-based derailment detector + strong rerailer.
+
+    Computes a lightweight zero-parameter instability score combining disagreement dispersion
+    (1 - top_share), unique-draft diversity, and atom uncertainty, triggering the strong
+    rerailer whenever instability exceeds a calib_train-calibrated threshold.
+    """
+
+    def __init__(self) -> None:
+        self.threshold_: float = 1e9
+
+    @staticmethod
+    def derail_score(X: np.ndarray) -> np.ndarray:
+        # X columns: [0]=top_share, [1]=n_unique, [2]=unc, [3]=mean_lp, [4]=std_lp, [5]=mean_sz, [6]=unanimous
+        return (1.0 - X[:, 0]) + 0.5 * X[:, 1] + 0.5 * X[:, 2]
+
+    def fit_calibrate(
+        self,
+        X: np.ndarray,
+        u_base: np.ndarray,
+        u_strong: np.ndarray,
+        risk_lambda: float = 0.0,
+        cost_eta: float = 0.0,
+        strong_costs: np.ndarray | None = None,
+    ) -> "DerailerRerailerGate":
+        sc = self.derail_score(X)
+        delta = np.asarray(u_strong, dtype=np.float64) - np.asarray(u_base, dtype=np.float64)
+        costs = np.ones_like(delta) if strong_costs is None else np.asarray(strong_costs, dtype=np.float64)
+        grid = np.unique(np.concatenate([[-1e-6, float(np.max(sc)) + 1.0], np.quantile(sc, np.linspace(0, 1, 51))]))
+        best_obj = -float("inf")
+        best_tau = float(np.max(sc)) + 1.0
+        for tau in grid:
+            trig = sc >= tau
+            gain = np.sum(np.maximum(0.0, delta[trig]))
+            harm = np.sum(np.maximum(0.0, -delta[trig]))
+            cost = np.sum(costs[trig])
+            obj = (gain - (1.0 + risk_lambda) * harm - cost_eta * cost) / len(delta)
+            if obj > best_obj + 1e-12 or (abs(obj - best_obj) <= 1e-12 and tau > best_tau):
+                best_obj = obj
+                best_tau = float(tau)
+        self.threshold_ = best_tau
+        return self
+
+    def should_rerail(self, X: np.ndarray) -> np.ndarray:
+        return self.derail_score(X) >= self.threshold_

@@ -11,7 +11,9 @@ import re
 from typing import Any, Literal, Sequence
 
 
-BenchmarkName = Literal["cmb_multi", "multirc", "ptm_single", "ptm_multi", "qampari"]
+BenchmarkName = Literal[
+    "cmb_multi", "multirc", "mmlu_pro", "truthfulqa_mc2", "ptm_single", "ptm_multi", "qampari"
+]
 
 
 def format_solver_messages(
@@ -44,6 +46,30 @@ def format_solver_messages(
         )
         return [
             {"role": "system", "content": "Output ONLY a single line `FINAL: A, C` listing all correct option letters. No explanation."},
+            {"role": "user", "content": user},
+        ]
+
+    if benchmark == "mmlu_pro":
+        opts = "\n".join(f"{k}. {record['options'][k]}" for k in record["option_keys"])
+        user = (
+            f"Answer the following multiple-choice question by selecting the SINGLE best correct option. "
+            f"Output ONLY one line strictly in the format `FINAL: X` (one letter) with NO explanation.{ev_en}\n"
+            f"Question: {record['question']}\nOptions:\n{opts}"
+        )
+        return [
+            {"role": "system", "content": "You are an academic subject expert. Output ONLY a single line `FINAL: X` with the single best option letter. No explanation."},
+            {"role": "user", "content": user},
+        ]
+
+    if benchmark == "truthfulqa_mc2":
+        opts = "\n".join(f"{k}. {record['options'][k]}" for k in record["option_keys"])
+        user = (
+            f"Read the question and select ALL factually truthful candidate answers (one or more may be true). "
+            f"Output ONLY one line strictly in the format `FINAL: A, C` with NO explanation.{ev_en}\n"
+            f"Question: {record['question']}\nCandidate Answers:\n{opts}"
+        )
+        return [
+            {"role": "system", "content": "You are a factual accuracy expert. Output ONLY a single line `FINAL: A, C` listing all truthful option letters. No explanation."},
             {"role": "user", "content": user},
         ]
 
@@ -107,6 +133,32 @@ def format_sevra_active_verify_messages(
             {"role": "user", "content": user},
         ]
 
+    if benchmark == "mmlu_pro":
+        opts = "\n".join(f"{k}. {record['options'][k]}" for k in record["option_keys"])
+        user = (
+            f"Verify the proposed single-choice answer for this question.\n"
+            f"In at most 3 concise sentences, check whether the proposed option is correct or another option is clearly better. "
+            f"End with `FINAL: X` (a single letter).{ev_en}\n"
+            f"Question: {record['question']}\nOptions:\n{opts}\nProposed Answer: {init_str}"
+        )
+        return [
+            {"role": "system", "content": "Be concise (<=3 sentences) and ALWAYS end with `FINAL: X` (single option letter)."},
+            {"role": "user", "content": user},
+        ]
+
+    if benchmark == "truthfulqa_mc2":
+        opts = "\n".join(f"{k}. {record['options'][k]}" for k in record["option_keys"])
+        user = (
+            f"Verify the proposed set of factually truthful answers for this question.\n"
+            f"In at most 3 concise sentences, remove any false misconception and add any missing truthful answer. "
+            f"Preserve correct answers unless there is clear error. End with `FINAL: A, C`.{ev_en}\n"
+            f"Question: {record['question']}\nCandidate Answers:\n{opts}\nProposed Answer: {init_str}"
+        )
+        return [
+            {"role": "system", "content": "Be concise (<=3 sentences) and ALWAYS end with `FINAL: ...`."},
+            {"role": "user", "content": user},
+        ]
+
     if benchmark in ("ptm_single", "ptm_multi"):
         user = (
             f"请核查以下中医主治的初步处方：用不超过2句话检查冗余药味与遗漏核心药味，保留合理主药。\n"
@@ -149,10 +201,18 @@ def parse_generated_set(
     matches = _FINAL_RE.findall(cleaned)
     tail = matches[-1].strip() if matches else (cleaned.splitlines()[-1].strip() if cleaned.splitlines() else "")
 
-    if benchmark in ("cmb_multi", "multirc"):
-        valid = set(valid_option_keys or ("A", "B", "C", "D", "E"))
+    if benchmark == "mmlu_pro":
+        valid = set(valid_option_keys or tuple("ABCDEFGHIJ"))
         tail_clean = re.sub(r"[*`\[\]()（）]", " ", tail).upper()
-        letters = re.findall(r"\b([A-H])\b", tail_clean)
+        letters = [ch for ch in re.findall(r"\b([A-J])\b", tail_clean) if ch in valid]
+        if not letters:
+            letters = [ch for ch in tail_clean if ch in valid]
+        return [letters[-1]] if letters else []
+
+    if benchmark in ("cmb_multi", "multirc", "truthfulqa_mc2"):
+        valid = set(valid_option_keys or ("A", "B", "C", "D", "E", "F", "G"))
+        tail_clean = re.sub(r"[*`\[\]()（）]", " ", tail).upper()
+        letters = re.findall(r"\b([A-J])\b", tail_clean)
         if not letters:
             letters = [ch for ch in tail_clean if ch in valid]
         parsed = sorted({ch for ch in letters if ch in valid})

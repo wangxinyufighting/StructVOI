@@ -18,15 +18,21 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from structvoi.baselines.methods import (
+    AutoMixRouter,
     CheapCheckDualThreshold,
+    DerailerRerailerGate,
     DirectTwoHeadGate,
+    RouteLLMRouter,
     SEVRARecoverabilityGate,
+    adaptive_consistency_vote,
     cisc_confidence_weighted_vote,
+    cove_draft_verifier,
     cw_set_mbr,
     disagreement_only_verifier,
     max_entropy_atom_verifier,
     random_atom_verifier,
     sc_majority_vote,
+    self_certainty_vote,
 )
 from structvoi.core.belief import ClosedSetBelief, OpenSetBelief
 from structvoi.core.calibration import ConditionalResidualCalibrator, VerifierDistribution
@@ -52,16 +58,17 @@ def _logit(p: np.ndarray | float, eps: float = 1e-4) -> np.ndarray:
     return np.log(pc / (1.0 - pc))
 
 
-def _legal_sets(m: int, min_size: int) -> list[frozenset[int]]:
+def _legal_sets(m: int, min_size: int, max_size: int | None = None) -> list[frozenset[int]]:
+    hi = m if max_size is None else min(m, int(max_size))
     sets = []
-    for k in range(min_size, m + 1):
+    for k in range(min_size, hi + 1):
         for comb in itertools.combinations(range(m), k):
             sets.append(frozenset(comb))
     return sets
 
 
 def _score_prediction(benchmark: str, pred_items: list[str], gold_label: Any) -> float:
-    if benchmark in ("cmb_multi", "multirc"):
+    if benchmark in ("cmb_multi", "multirc", "mmlu_pro", "truthfulqa_mc2"):
         return set_em(set(pred_items), set(gold_label))
     if benchmark == "qampari":
         return alias_cluster_set_f1(pred_items, gold_label)
@@ -96,7 +103,7 @@ def _extract_polarities(arow: dict[str, Any]) -> tuple[float, float]:
 
 
 def _fit_closed_joint_prior(
-    calib_items: list[dict[str, Any]], min_size: int
+    calib_items: list[dict[str, Any]], min_size: int, max_size: int | None = None
 ) -> tuple[float, float, float, float, float, float, float]:
     """Fit 5 confidence-calibrated multimodal prior scalars strictly on calib_train by exact NLL.
 
@@ -111,7 +118,7 @@ def _fit_closed_joint_prior(
     pre_rows = []
     for it in calib_items:
         m = len(it["atom_keys"])
-        lsets = _legal_sets(m, min_size)
+        lsets = _legal_sets(m, min_size, max_size=max_size)
         gset = frozenset(i for i, k in enumerate(it["atom_keys"]) if k in set(it["gold"]))
         if gset not in lsets:
             continue
@@ -133,7 +140,7 @@ def _fit_closed_joint_prior(
         msum_vec = np.array([sum(float(mlog[v]) for v in s) for s in lsets], dtype=np.float64)
         lens_vec = np.array([len(s) for s in lsets], dtype=np.float64)
         spen_vec = -((lens_vec - msz) ** 2)
-        cz = float(np.clip((it["raw_conf"] - conf_mu) / conf_sd, -2.5, 2.5))
+        cz = float(sigmoid(np.clip((it["raw_conf"] - conf_mu) / conf_sd, -2.5, 2.5)))
         pre_rows.append((logfs_vec, fs_vec, msum_vec, spen_vec, lens_vec, cz, gidx))
 
     if not pre_rows:
@@ -226,8 +233,9 @@ def evaluate_experiment(
     seed: int = 20261224,
     evidence_json: Path | None = None,
 ) -> dict[str, Any]:
-    is_closed = benchmark in ("cmb_multi", "multirc")
+    is_closed = benchmark in ("cmb_multi", "multirc", "mmlu_pro", "truthfulqa_mc2")
     min_size = 2 if benchmark == "cmb_multi" else 1
+    max_size = 1 if benchmark == "mmlu_pro" else None
 
     pdir = ROOT / "data" / "processed" / benchmark
     vault_file = ROOT / "sealed_vault" / f"{benchmark}_sealed_test_labels.jsonl"
@@ -322,7 +330,7 @@ def evaluate_experiment(
     # =========================================================================
     if is_closed:
         g_set, g_marg, g_size, g_bias, g_conf, conf_mu, conf_sd = _fit_closed_joint_prior(
-            calib_items, min_size=min_size
+            calib_items, min_size=min_size, max_size=max_size
         )
     else:
         g_set, g_marg, g_size, g_bias, g_conf, conf_mu, conf_sd = 2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0
@@ -361,8 +369,8 @@ def evaluate_experiment(
     for it in calib_items:
         m = len(it["atom_keys"])
         if is_closed:
-            lsets = _legal_sets(m, min_size)
-            cz = float(np.clip((it["raw_conf"] - conf_mu) / conf_sd, -2.5, 2.5))
+            lsets = _legal_sets(m, min_size, max_size=max_size)
+            cz = float(sigmoid(np.clip((it["raw_conf"] - conf_mu) / conf_sd, -2.5, 2.5)))
             b0 = ClosedSetBelief.from_trajectories(
                 it["atom_keys"], it["traj_sets"], lsets,
                 weights=it["traj_weights"],
@@ -404,8 +412,8 @@ def evaluate_experiment(
     def build_initial_belief(it: dict[str, Any]) -> ClosedSetBelief | OpenSetBelief:
         m = len(it["atom_keys"])
         if is_closed:
-            lsets = _legal_sets(m, min_size)
-            cz = float(np.clip((it["raw_conf"] - conf_mu) / conf_sd, -2.5, 2.5))
+            lsets = _legal_sets(m, min_size, max_size=max_size)
+            cz = float(sigmoid(np.clip((it["raw_conf"] - conf_mu) / conf_sd, -2.5, 2.5)))
             return ClosedSetBelief.from_trajectories(
                 it["atom_keys"], it["traj_sets"], lsets,
                 weights=it["traj_weights"],
@@ -472,6 +480,17 @@ def evaluate_experiment(
     cheap_strong = CheapCheckDualThreshold().fit_calibrate(
         cheap_score_cal, u_base_cal_arr, u_strong_cal_arr, risk_lambda=0.25, cost_eta=0.0
     )
+    # New 2024-2026 Layer 3 top-venue routers (fit strictly on calib_train!)
+    u_esc_cal_arr = u_strong_cal_arr if bool(strong_map) else u_sevra_cal_arr
+    automix_router = AutoMixRouter().fit_calibrate(
+        X_cal_q, u_base_cal_arr, u_esc_cal_arr, groups_cal, risk_lambda=0.25, cost_eta=0.0
+    )
+    routellm_router = RouteLLMRouter().fit_oof_and_calibrate(
+        X_cal_q, u_base_cal_arr, u_esc_cal_arr, groups_cal, risk_lambda=0.25, cost_eta=0.0
+    )
+    derailer_gate = DerailerRerailerGate().fit_calibrate(
+        X_cal_q, u_base_cal_arr, u_esc_cal_arr, risk_lambda=0.25, cost_eta=0.0
+    )
     direct_2h = DirectTwoHeadGate(hidden_dim=32, seed=seed).fit(
         np.asarray(X_atom_2h, dtype=np.float64), np.asarray(delta_atom_2h, dtype=np.float64)
     )
@@ -517,9 +536,9 @@ def evaluate_experiment(
     if pos_etas:
         eta_bal = float(np.quantile(pos_etas, 0.45))
         eta_low = float(np.quantile(pos_etas, 0.75))
-        # Select HighAcc operating point (eta_high, risk_high) strictly on DEV to prune zero-gain confident queries
+        # Select HighAcc operating point (eta_high, risk_high) strictly on DEV to prune noisy confident queries
         best_hi_obj = -float("inf")
-        eta_high, risk_high = float(np.quantile(pos_etas, 0.08)), 0.05
+        eta_high, risk_high = float(np.quantile(pos_etas, 0.05)), 0.05
         dev_b0s = [build_initial_belief(it) for it in dev_items]
         dev_ips = [(b0.all_marginals() if is_closed else open_base_p_vec(it)) for it, b0 in zip(dev_items, dev_b0s)]
         for q_cand, rl_cand in [(0.05, 0.05), (0.15, 0.10), (0.25, 0.15)]:
@@ -556,13 +575,15 @@ def evaluate_experiment(
         has_strong = bool(strong_map)
         all_names = [
             "Greedy", "SC@1", "SC@3", "SC@5", "SC@10", "SC@20",
-            "CISC", "CW-Set-MBR", "Calibrated-Base",
+            "Adaptive-Consistency", "CISC", "Self-Certainty", "CW-Set-MBR", "Calibrated-Base",
+            "CoVe-DraftVerify", "SelfCheckGPT-Verify",
             "Ext-Random-NaiveBayes", "Ext-MaxEntropy-NaiveBayes", "Ext-MaxEntropy-NaiveBayes-HighB",
             "Random-Atom", "Max-Entropy-Atom", "Disagreement-Only",
             "Random-Atom-LatMatched", "Max-Entropy-LatMatched",
             "Max-Entropy-Atom-HighB", "Max-Entropy-LatMatched-HighB",
             "Diag-MaxEnt-w-VOIGate",
             "Direct-2Head-MLP",
+            "AutoMix", "RouteLLM", "RouteLLM-LatMatched", "Derailer-Rerailer",
             "SEVRA-Always", "SEVRA-Gated", "Cheap-Check-Active",
         ]
         if has_strong:
@@ -665,11 +686,33 @@ def evaluate_experiment(
         fair_rand_lat_plan = _alloc_global_latency(rand_perm, lat_total_bal)
         fair_ent_lat_bal_plan = _alloc_global_latency(ent_order, lat_total_bal)
         fair_ent_lat_hi_plan = _alloc_global_latency(ent_order, lat_total_hi)
+        fair_dis_lat_plan = _alloc_global_latency(dis_order, lat_total_bal)
 
         X_q = np.vstack([it["q_feat"] for it in items]) if items else np.zeros((0, 7))
         sevra_trig_mask = sevra_gate.should_verify(X_q) if len(items) else np.array([], dtype=bool)
         cheap_s_mask = cheap_sevra.decide(X_q[:, 0]) if len(items) else np.array([], dtype=bool)
         cheap_st_mask = cheap_strong.decide(X_q[:, 0]) if len(items) else np.array([], dtype=bool)
+        automix_mask = automix_router.should_escalate(X_q) if len(items) else np.array([], dtype=bool)
+        routellm_mask = routellm_router.should_route(X_q) if len(items) else np.array([], dtype=bool)
+        derailer_mask = derailer_gate.should_rerail(X_q) if len(items) else np.array([], dtype=bool)
+
+        # RouteLLM-LatMatched: route highest-win-prob queries within StructVOI-Balanced's EXACT GPU latency budget!
+        routellm_lat_mask = np.zeros(len(items), dtype=bool)
+        if len(items) > 0:
+            win_probs = routellm_router.predict_win_prob(X_q)
+            r_order = np.argsort(-(win_probs + rng.uniform(0.0, 1e-9, size=len(items))))
+            spent_r_ms = 0.0
+            for qi in r_order:
+                it_q = items[int(qi)]
+                if has_strong and it_q["strong"]:
+                    q_ms = float(it_q["strong"]["greedy"].get("serial_latency_ms", it_q["strong"]["greedy"].get("avg_latency_ms", 0.0)))
+                elif it_q["sevra"]:
+                    q_ms = float(it_q["sevra"].get("serial_latency_ms", it_q["sevra"].get("avg_latency_ms", 0.0)))
+                else:
+                    q_ms = 0.0
+                if q_ms > 0.0 and spent_r_ms + q_ms <= lat_total_bal:
+                    routellm_lat_mask[int(qi)] = True
+                    spent_r_ms += q_ms
 
         for idx, it in enumerate(items):
             akeys = it["atom_keys"]
@@ -710,15 +753,29 @@ def evaluate_experiment(
                 lat_k = full_lat * (len(sub) / total_k)
                 record(f"SC@{k_val}", pred_k, False, 0, bp, 0.0, dec_k, lat_k)
 
-            # Layer 1: CISC, CW-Set-MBR, Calibrated-Base (at K=k_base)
+            # Layer 1: Adaptive-Consistency (EMNLP'23), CISC (ACL'25), Self-Certainty (NeurIPS'25), CW-Set-MBR, Calibrated-Base
+            all_sets_nonempty = [frozenset(t["parsed"]) for t in all_tr if t["parsed"]]
+            if all_sets_nonempty:
+                pred_ac_set, k_ac = adaptive_consistency_vote(
+                    all_sets_nonempty, is_closed=is_closed, k_min=3, tau=0.95, seed=rng_seed + idx
+                )
+                pred_ac = sorted(pred_ac_set)
+                dec_ac = float(sum(t.get("decode_tokens", 0) for t in all_tr[:k_ac]))
+                lat_ac = full_lat * (k_ac / total_k)
+            else:
+                pred_ac, dec_ac, lat_ac = g_raw["parsed"], float(g_raw["decode_tokens"]), float(g_raw.get("avg_latency_ms", 0.0))
+            record("Adaptive-Consistency", pred_ac, False, 0, bp, 0.0, dec_ac, lat_ac)
+
             non_empty_base = [(frozenset(t["parsed"]), float(t.get("mean_logprob", 0.0))) for t in all_tr[:k_base] if t["parsed"]]
             if non_empty_base:
                 s_list, lp_list = zip(*non_empty_base)
                 pred_cisc = sorted(cisc_confidence_weighted_vote(s_list, lp_list, temperature=1.0))
+                pred_scert = sorted(self_certainty_vote(s_list, lp_list, sharpness=2.0, is_closed=is_closed))
                 pred_mbr = sorted(cw_set_mbr(s_list, lp_list, temperature=1.0))
             else:
-                pred_cisc = pred_mbr = g_raw["parsed"]
+                pred_cisc = pred_scert = pred_mbr = g_raw["parsed"]
             record("CISC", pred_cisc, False, 0, bp, 0.0, bd, bl)
+            record("Self-Certainty", pred_scert, False, 0, bp, 0.0, bd, bl)
             record("CW-Set-MBR", pred_mbr, False, 0, bp, 0.0, bd, bl)
             record("Calibrated-Base", a0_items, False, 0, bp, 0.0, bd, bl)
 
@@ -766,7 +823,17 @@ def evaluate_experiment(
                 record(nm, pred, res.opened_prefix_cache, len(res.queried_atoms), epf, esf, edec, elat)
 
             # True External Atomic Active Baselines (standard Naive Independent Bayes without StructVOI's residual calibration!)
+            res_cove = cove_draft_verifier(b0, probe_naive_lr, max_budget=max_steps, k_min=min_size)
+            epf, esf, edec, elat = atom_cost_ledger(res_cove.queried_atoms)
+            record(
+                "CoVe-DraftVerify",
+                [akeys[i] for i in sorted(res_cove.final_action)],
+                len(res_cove.queried_atoms) > 0,
+                len(res_cove.queried_atoms),
+                epf, esf, edec, elat,
+            )
             for nm, q_atoms in [
+                ("SelfCheckGPT-Verify", fair_dis_lat_plan[idx]),
                 ("Ext-Random-NaiveBayes", fair_rand_lat_plan[idx]),
                 ("Ext-MaxEntropy-NaiveBayes", fair_ent_lat_bal_plan[idx]),
                 ("Ext-MaxEntropy-NaiveBayes-HighB", fair_ent_lat_hi_plan[idx]),
@@ -855,9 +922,12 @@ def evaluate_experiment(
             if res_1e.queried_atoms:
                 v0 = res_1e.queried_atoms[0]
                 b_tmp = b0.update(v0, probe_bidir_lr(v0, b0))
-                # Restrict to {a0, a0 XOR {v0}}
-                alt = (a0_idx - {v0}) if (v0 in a0_idx) else (a0_idx | {v0})
-                if len(alt) >= min_size:
+                # Restrict to {a0, 1-edit around a0}
+                if max_size == 1 and v0 not in a0_idx:
+                    alt = frozenset({v0})
+                else:
+                    alt = (a0_idx - {v0}) if (v0 in a0_idx) else (a0_idx | {v0})
+                if len(alt) >= min_size and (max_size is None or len(alt) <= max_size):
                     if is_closed:
                         lsets = b_tmp.legal_sets
                         p_a0 = float(b_tmp.probs[lsets.index(a0_idx)]) if a0_idx in lsets else 0.0
@@ -872,11 +942,40 @@ def evaluate_experiment(
             epf, esf, edec, elat = atom_cost_ledger(res_1e.queried_atoms)
             record("Abl-wo-GlobalBayes-1Edit", [akeys[i] for i in sorted(chosen_1e)], res_1e.opened_prefix_cache, len(res_1e.queried_atoms), epf, esf, edec, elat)
 
+            # Layer 3 Top-Venue Routers (AutoMix NeurIPS'24, RouteLLM ICLR'25, Derailer-Rerailer ACL'25)
+            esc_target = it["strong"] if (has_strong and it["strong"]) else it["sevra"]
+            if esc_target:
+                if has_strong and it["strong"]:
+                    e_pred = esc_target["greedy"]["parsed"] if esc_target["greedy"]["parsed"] else a0_items
+                    e_pf = float(esc_target["prompt_tokens"])
+                    e_dec = float(esc_target["greedy"]["decode_tokens"])
+                    e_lat = float(esc_target["greedy"].get("serial_latency_ms", esc_target["greedy"].get("avg_latency_ms", 0.0)))
+                else:
+                    e_pred = esc_target["parsed"] if esc_target["parsed"] else a0_items
+                    e_pf = float(esc_target["prompt_tokens"])
+                    e_dec = float(esc_target["decode_tokens"])
+                    e_lat = float(esc_target.get("serial_latency_ms", esc_target.get("avg_latency_ms", 0.0)))
+                for r_name, r_flag in [
+                    ("AutoMix", bool(automix_mask[idx])),
+                    ("RouteLLM", bool(routellm_mask[idx])),
+                    ("RouteLLM-LatMatched", bool(routellm_lat_mask[idx])),
+                    ("Derailer-Rerailer", bool(derailer_mask[idx])),
+                ]:
+                    if r_flag:
+                        record(r_name, e_pred, True, 0, e_pf, 0.0, e_dec, e_lat)
+                    else:
+                        record(r_name, a0_items, False, 0, 0.0, 0.0, 0.0, 0.0)
+            else:
+                for r_name in ("AutoMix", "RouteLLM", "RouteLLM-LatMatched", "Derailer-Rerailer"):
+                    record(r_name, a0_items, False, 0, 0.0, 0.0, 0.0, 0.0)
+
             # Layer 3: SEVRA-Always, SEVRA-Gated, Cheap-Check-Active, Cheap-Check-Strong, Full-Strong-Solver
             sv = it["sevra"]
             if sv:
                 sv_pred = sv["parsed"] if sv["parsed"] else a0_items
-                sv_pf, sv_dec, sv_lat = float(sv["prompt_tokens"]), float(sv["decode_tokens"]), float(sv["avg_latency_ms"])
+                sv_pf = float(sv["prompt_tokens"])
+                sv_dec = float(sv["decode_tokens"])
+                sv_lat = float(sv.get("serial_latency_ms", sv.get("avg_latency_ms", 0.0)))
                 record("SEVRA-Always", sv_pred, True, 0, sv_pf, 0.0, sv_dec, sv_lat)
                 if bool(sevra_trig_mask[idx]):
                     record("SEVRA-Gated", sv_pred, True, 0, sv_pf, 0.0, sv_dec, sv_lat)
@@ -894,7 +993,9 @@ def evaluate_experiment(
                 st = it["strong"]
                 if st:
                     st_pred = st["greedy"]["parsed"] if st["greedy"]["parsed"] else a0_items
-                    st_pf, st_dec, st_lat = float(st["prompt_tokens"]), float(st["greedy"]["decode_tokens"]), float(st["greedy"]["avg_latency_ms"])
+                    st_pf = float(st["prompt_tokens"])
+                    st_dec = float(st["greedy"]["decode_tokens"])
+                    st_lat = float(st["greedy"].get("serial_latency_ms", st["greedy"].get("avg_latency_ms", 0.0)))
                     record("Full-Strong-Solver", st_pred, True, 0, st_pf, 0.0, st_dec, st_lat)
                     if bool(cheap_st_mask[idx]):
                         record("Cheap-Check-Strong", st_pred, True, 0, st_pf, 0.0, st_dec, st_lat)
@@ -1038,7 +1139,11 @@ def evaluate_experiment(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--benchmark", choices=["cmb_multi", "multirc", "ptm_single", "ptm_multi", "qampari"], required=True)
+    parser.add_argument(
+        "--benchmark",
+        choices=["cmb_multi", "multirc", "mmlu_pro", "truthfulqa_mc2", "ptm_single", "ptm_multi", "qampari"],
+        required=True,
+    )
     parser.add_argument("--samples-jsonl", type=Path, required=True)
     parser.add_argument("--probes-jsonl", type=Path, required=True)
     parser.add_argument("--sevra-jsonl", type=Path, default=None)

@@ -317,9 +317,12 @@ class ClosedSetBelief:
             set_term = float(np.log(f_s + 0.02)) if use_log_set else f_s
             marg_sum = sum(float(marg_logits[v]) for v in s)
             size_pen = -((len(s) - ref_size) ** 2)
+            # Ensure non-negative confidence coupling so low-confidence queries relax toward
+            # uniform smoothly without ever inverting the majority trajectory vote!
+            conf_eff = max(0.0, float(conf_score)) if gamma_conf > 0 else float(conf_score)
             scores[i] = (
                 gamma_set * set_term
-                + gamma_conf * conf_score * f_s
+                + gamma_conf * conf_eff * f_s
                 + gamma_marg * marg_sum
                 + gamma_size * size_pen
                 + gamma_bias * len(s)

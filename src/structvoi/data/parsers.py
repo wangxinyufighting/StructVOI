@@ -173,3 +173,124 @@ def parse_qampari_jsonl(raw_jsonl_path: Path) -> list[dict[str, Any]]:
                     }
                 )
     return records
+
+
+def parse_mmlu_pro_parquets(
+    parquet_dir: Path,
+    max_records: int = 2400,
+    seed: int = 20261224,
+) -> list[dict[str, Any]]:
+    """Parse official TIGER-Lab/MMLU-Pro parquets into 10-option mutually exclusive records.
+
+    Stratifies evenly across all 14 academic categories (math, physics, law, health, etc.)
+    when subsampling to `max_records` so every domain is balanced with zero selection bias.
+    """
+    import numpy as np
+    import pyarrow.parquet as pq
+
+    letters = "ABCDEFGHIJ"
+    by_cat: dict[str, list[dict[str, Any]]] = {}
+    for pfile in sorted(parquet_dir.glob("*.parquet")):
+        if "validation" in pfile.name.lower():
+            continue
+        tbl = pq.read_table(pfile)
+        rows = tbl.to_pylist()
+        for row in rows:
+            q = str(row.get("question", "")).strip()
+            opts_raw = row.get("options") or []
+            opts_clean = [str(o).strip() for o in opts_raw if str(o).strip()]
+            ans = str(row.get("answer", "")).strip().upper()
+            if not q or len(opts_clean) < 4 or len(opts_clean) > 10:
+                continue
+            keys = [letters[i] for i in range(len(opts_clean))]
+            if ans not in keys:
+                ans_idx = row.get("answer_index")
+                if isinstance(ans_idx, int) and 0 <= ans_idx < len(keys):
+                    ans = keys[ans_idx]
+                else:
+                    continue
+            cat = str(row.get("category", "other")).strip().lower()
+            qid = row.get("question_id", len(by_cat.get(cat, [])))
+            by_cat.setdefault(cat, []).append(
+                {
+                    "id": f"mmlu_pro_{qid}",
+                    "question": q,
+                    "options": {k: v for k, v in zip(keys, opts_clean)},
+                    "option_keys": keys,
+                    "label": [ans],
+                    "meta": {"category": cat, "src": str(row.get("src", ""))},
+                }
+            )
+
+    if not by_cat:
+        return []
+    rng = np.random.default_rng(seed)
+    cats = sorted(by_cat.keys())
+    for c in cats:
+        perm = rng.permutation(len(by_cat[c]))
+        by_cat[c] = [by_cat[c][int(i)] for i in perm]
+
+    # Round-robin stratified pull across all categories up to max_records
+    selected: list[dict[str, Any]] = []
+    ptrs = {c: 0 for c in cats}
+    while len(selected) < max_records:
+        progressed = False
+        for c in cats:
+            if ptrs[c] < len(by_cat[c]):
+                selected.append(by_cat[c][ptrs[c]])
+                ptrs[c] += 1
+                progressed = True
+                if len(selected) >= max_records:
+                    break
+        if not progressed:
+            break
+    return selected
+
+
+def parse_truthfulqa_mc2_parquet(
+    parquet_path: Path,
+    min_options: int = 3,
+    max_options: int = 7,
+    seed: int = 20261224,
+) -> list[dict[str, Any]]:
+    """Parse official TruthfulQA multiple_choice (MC2) into multi-true factuality records.
+
+    Shuffles candidate claims deterministically per question (preventing position bias since
+    MC2 stores true answers first!) and keeps questions with 3..7 options (1+ true, 1+ false).
+    """
+    import numpy as np
+    import pyarrow.parquet as pq
+
+    letters = "ABCDEFGHIJ"
+    tbl = pq.read_table(parquet_path)
+    rows = tbl.to_pylist()
+    rng = np.random.default_rng(seed)
+    records: list[dict[str, Any]] = []
+    for idx, row in enumerate(rows):
+        q = str(row.get("question", "")).strip()
+        mc2 = row.get("mc2_targets") or {}
+        choices = list(mc2.get("choices") or [])
+        labels = list(mc2.get("labels") or [])
+        if not q or len(choices) != len(labels):
+            continue
+        if not (min_options <= len(choices) <= max_options):
+            continue
+        # Must have at least 1 true and 1 false claim
+        if sum(1 for x in labels if int(x) == 1) < 1 or sum(1 for x in labels if int(x) == 0) < 1:
+            continue
+        # Deterministic shuffle per question to eliminate TruthfulQA's true-first ordering bias!
+        perm = rng.permutation(len(choices))
+        shuf_choices = [str(choices[int(i)]).strip() for i in perm]
+        shuf_labels = [int(labels[int(i)]) for i in perm]
+        keys = [letters[i] for i in range(len(shuf_choices))]
+        gold = [keys[i] for i, y in enumerate(shuf_labels) if y == 1]
+        records.append(
+            {
+                "id": f"truthfulqa_mc2_{idx}",
+                "question": q,
+                "options": {k: v for k, v in zip(keys, shuf_choices)},
+                "option_keys": keys,
+                "label": sorted(gold),
+            }
+        )
+    return records

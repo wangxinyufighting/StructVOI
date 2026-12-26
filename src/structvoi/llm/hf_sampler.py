@@ -408,6 +408,20 @@ def run_hf_sampling(
             ]
         t_sample_ms = t_greedy_ms
 
+    # 2b. Measure exact single-query (batch_size=1) GPU serving latency on 12 stratified prompts
+    # so Full-Strong-Solver vs PrefixCachedAtomicVerifier (also bs=1) is 100% apples-to-apples!
+    cal_idxs = [order[min(n_rec - 1, (k * n_rec) // 12)] for k in range(min(12, n_rec))]
+    torch.cuda.synchronize()
+    t_s1 = time.perf_counter()
+    for ci in cal_idxs:
+        fast_generate_batch(
+            model, tokenizer, [prompts[ci]], eos_tensor,
+            n_return=1, max_new_tokens=max_tokens, do_sample=False,
+        )
+    torch.cuda.synchronize()
+    serial_greedy_ms = (time.perf_counter() - t_s1) * 1000.0 / max(1, len(cal_idxs))
+    print(f"  [BS=1 LATENCY] {benchmark} greedy serial={serial_greedy_ms:.1f}ms/q (batched={t_greedy_ms/max(1,n_rec):.1f}ms/q)", flush=True)
+
     with out_jsonl.open("w", encoding="utf-8") as f:
         for i, rec in enumerate(records):
             opt_keys = rec.get("option_keys")
@@ -421,6 +435,7 @@ def run_hf_sampling(
                     "mean_logprob": greedy_lps[i],
                     "decode_tokens": greedy_toks[i],
                     "avg_latency_ms": t_greedy_ms / max(1, n_rec),
+                    "serial_latency_ms": serial_greedy_ms,
                 },
                 "trajectories": all_trajs[i],
                 "avg_sample_batch_latency_ms": t_sample_ms / max(1, n_rec),
@@ -502,6 +517,19 @@ def run_hf_active_verify(
     total_ms = (time.perf_counter() - t0) * 1000.0
     avg_ms = total_ms / max(1, n_rec)
 
+    # Exact single-query (batch_size=1) GPU serving latency calibration on 12 stratified prompts
+    cal_idxs = [order[min(n_rec - 1, (k * n_rec) // 12)] for k in range(min(12, n_rec))]
+    torch.cuda.synchronize()
+    t_s1 = time.perf_counter()
+    for ci in cal_idxs:
+        fast_generate_batch(
+            model, tokenizer, [prompts[ci]], eos_tensor,
+            n_return=1, max_new_tokens=max_tokens, do_sample=False,
+        )
+    torch.cuda.synchronize()
+    serial_sevra_ms = (time.perf_counter() - t_s1) * 1000.0 / max(1, len(cal_idxs))
+    print(f"  [BS=1 LATENCY] {benchmark} SEVRA serial={serial_sevra_ms:.1f}ms/q (batched={avg_ms:.1f}ms/q)", flush=True)
+
     n_valid_a = 0
     n_trunc_a = 0
     with out_jsonl.open("w", encoding="utf-8") as f:
@@ -516,6 +544,7 @@ def run_hf_active_verify(
                 "prompt_tokens": prompt_lens[i],
                 "decode_tokens": out_toks[i],
                 "avg_latency_ms": avg_ms,
+                "serial_latency_ms": serial_sevra_ms,
                 "text": out_texts[i],
                 "parsed": parsed,
                 "mean_logprob": out_lps[i],

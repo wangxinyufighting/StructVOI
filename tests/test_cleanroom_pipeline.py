@@ -8,13 +8,23 @@ from pathlib import Path
 import numpy as np
 
 from structvoi.baselines.methods import (
+    AutoMixRouter,
     CheapCheckDualThreshold,
+    DerailerRerailerGate,
     DirectTwoHeadGate,
+    RouteLLMRouter,
     SEVRARecoverabilityGate,
+    adaptive_consistency_vote,
     cisc_confidence_weighted_vote,
+    cove_draft_verifier,
     cw_set_mbr,
     sc_majority_vote,
+    self_certainty_vote,
 )
+from structvoi.core.belief import ClosedSetBelief
+from structvoi.core.evoi import exact_em_evoi
+from structvoi.core.calibration import VerifierDistribution
+from structvoi.llm.prompts import parse_generated_set
 from structvoi.data.splits import (
     audit_kb_leakage,
     build_clean_room_splits,
@@ -128,3 +138,59 @@ def test_layer1_and_layer3_baselines_and_blind_evaluator() -> None:
     assert res.delta > 0.0 and res.w_to_r > res.r_to_w
     adj = holm_bonferroni([0.01, 0.04, 0.20])
     assert adj == [0.03, 0.08, 0.20]
+
+
+def test_2024_2026_baselines_and_mmlu_pro_non_product_pruning() -> None:
+    """Verify Adaptive-Consistency, Self-Certainty, CoVe, AutoMix, RouteLLM, Derailer, & MMLU-Pro 10-way pruning."""
+    # Adaptive-Consistency stops early when unanimous (k_used < len)
+    unanimous = [frozenset({0})] * 10
+    pred_ac, k_ac = adaptive_consistency_vote(unanimous, is_closed=True, k_min=3, tau=0.95)
+    assert pred_ac == frozenset({0}) and k_ac < 10
+
+    # Self-Certainty prefers sharp high-certainty minority over low-certainty majority
+    trajs = [frozenset({0}), frozenset({0}), frozenset({1})]
+    pred_sc = self_certainty_vote(trajs, [-2.0, -2.0, -0.05], sharpness=2.5, is_closed=True)
+    assert pred_sc == frozenset({1})
+
+    # MMLU-Pro 10-option mutually exclusive exact-1 non-product belief + Theorem 2.3 pruning
+    atoms = list("ABCDEFGHIJ")
+    lsets = [frozenset({i}) for i in range(10)]
+    probs = np.array([0.52, 0.40, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01], dtype=np.float64)
+    b_mp = ClosedSetBelief(atoms, lsets, probs)
+    dist = VerifierDistribution.from_binary_channel(tpr=0.80, fpr=0.20)  # lr in [0.25, 4.0]
+    evois = [exact_em_evoi(b_mp, v, dist) for v in range(10)]
+    # Top-2 contenders (A, B) have positive EVOI; ALL 8 dominated options (C..J) are pruned to 0 identically!
+    assert evois[0] > 0.0 and evois[1] > 0.0
+    assert all(e == 0.0 for e in evois[2:])
+
+    # CoVe verifies only draft atom {0}
+    cove_res = cove_draft_verifier(b_mp, lambda v, _b: 0.25)
+    assert cove_res.queried_atoms == [0]
+    assert cove_res.final_action == frozenset({1})  # rejecting A automatically promotes B under mutual exclusivity!
+
+    # AutoMix, RouteLLM, Derailer-Rerailer smoke tests
+    rng = np.random.default_rng(7)
+    n = 120
+    X = np.column_stack([
+        rng.uniform(0.3, 1.0, size=n),  # top_share
+        rng.uniform(0.1, 0.6, size=n),  # n_unique
+        rng.uniform(0.0, 0.5, size=n),  # unc
+        rng.normal(-0.5, 0.3, size=n),  # mean_lp
+        rng.uniform(0.0, 0.2, size=n),  # std_lp
+        rng.uniform(0.1, 0.5, size=n),  # mean_sz
+        (rng.uniform(size=n) > 0.7).astype(float),
+    ])
+    groups = np.arange(n) // 2
+    u_base = (X[:, 0] > 0.65).astype(float)
+    u_strong = np.where(X[:, 0] <= 0.65, 1.0, u_base)
+    am = AutoMixRouter().fit_calibrate(X, u_base, u_strong, groups)
+    rl = RouteLLMRouter().fit_oof_and_calibrate(X, u_base, u_strong, groups)
+    dr = DerailerRerailerGate().fit_calibrate(X, u_base, u_strong)
+    assert am.should_escalate(X).shape == (n,)
+    assert rl.should_route(X).shape == (n,)
+    assert dr.should_rerail(X).shape == (n,)
+
+    # Prompt parsers for MMLU-Pro (A..J) and TruthfulQA-MC2 (multi-select)
+    assert parse_generated_set("mmlu_pro", "FINAL: J", valid_option_keys=atoms) == ["J"]
+    assert parse_generated_set("mmlu_pro", "Reasoning...\nFINAL: I", valid_option_keys=atoms) == ["I"]
+    assert parse_generated_set("truthfulqa_mc2", "FINAL: B, E, G", valid_option_keys=list("ABCDEFG")) == ["B", "E", "G"]

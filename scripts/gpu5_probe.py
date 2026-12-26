@@ -19,6 +19,8 @@ from structvoi.llm.engine import PrefixCachedAtomicVerifier
 TASK_TYPE_MAP = {
     "cmb_multi": "closed_zh",
     "multirc": "closed_en",
+    "mmlu_pro": "single_en",
+    "truthfulqa_mc2": "closed_en",
     "ptm_single": "open_zh",
     "ptm_multi": "open_zh",
     "qampari": "open_en",
@@ -50,7 +52,11 @@ def load_split_records(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--benchmark", choices=["cmb_multi", "multirc", "ptm_single", "ptm_multi", "qampari"], required=True)
+    parser.add_argument(
+        "--benchmark",
+        choices=["cmb_multi", "multirc", "mmlu_pro", "truthfulqa_mc2", "ptm_single", "ptm_multi", "qampari"],
+        required=True,
+    )
     parser.add_argument("--verifier-model-path", required=True)
     parser.add_argument("--base-samples-jsonl", type=Path, required=True)
     parser.add_argument("--out-jsonl", type=Path, required=True)
@@ -95,7 +101,7 @@ def main() -> None:
     verifier = PrefixCachedAtomicVerifier(model, tok, device="cuda")
 
     task_type = TASK_TYPE_MAP[args.benchmark]
-    is_closed = args.benchmark in ("cmb_multi", "multirc")
+    is_closed = args.benchmark in ("cmb_multi", "multirc", "mmlu_pro", "truthfulqa_mc2")
     args.out_jsonl.parent.mkdir(parents=True, exist_ok=True)
 
     t_start = time.perf_counter()
