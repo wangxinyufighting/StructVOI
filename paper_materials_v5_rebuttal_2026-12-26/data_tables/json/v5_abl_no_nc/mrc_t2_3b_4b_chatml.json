@@ -1,11 +1,20 @@
 {
   "benchmark": "multirc",
+  "eval_split": "sealed_test",
   "n_calib": 400,
   "n_dev": 300,
   "n_sealed_test": 800,
   "sealed_test_ids_sha256_16": "314a396d9e43c417",
+  "latency_audit_meta": {
+    "uncached_latency_source": "analytical_prefill_bound_2pf_plus_sf",
+    "strong_latency_source": "batch_amortized_avg",
+    "base_draft_latency_source": "batch_amortized_avg",
+    "verifier_probe_latency_source": "serial_single_query_gpu"
+  },
   "v5_config": {
     "use_exact_prior_offset": true,
+    "fit_noncollapsible_prior_slope": false,
+    "n_prior_strata": 1,
     "seq_calibration_mode": "off",
     "use_sequential_tempering": false,
     "lookahead_mode": "exact_2step",
@@ -24,6 +33,7 @@
       0.10059,
       0.08031
     ],
+    "cal_prior_slope_beta": 1.0,
     "cal_bidir_wz": 0.1809,
     "cal_sym_wz": 0.18601,
     "cal_unidir_wz": 0.13897,
@@ -132,50 +142,50 @@
       "step_1": {
         "n": 785,
         "prior_nll": 0.4906141220739894,
-        "untempered_post_nll": 0.357594861431837,
-        "tempered_post_nll": 0.357594861431837,
-        "untempered_post_brier": 0.10868090315232416,
-        "tempered_post_brier": 0.10868090315232416,
-        "untempered_post_ece": 0.07380220327528393,
-        "tempered_post_ece": 0.07380220327528393,
+        "untempered_post_nll": 0.3576916855032558,
+        "tempered_post_nll": 0.3576916855032558,
+        "untempered_post_brier": 0.10869990468357593,
+        "tempered_post_brier": 0.10869990468357593,
+        "untempered_post_ece": 0.07388830156849444,
+        "tempered_post_ece": 0.07388830156849444,
         "untempered_empirical_E_P0_lr": 0.7541272615458114,
         "tempered_empirical_E_P0_lr": 0.7541272615458114
       },
       "step_2": {
         "n": 785,
-        "prior_nll": 0.4911432908339253,
-        "untempered_post_nll": 0.32488867580212294,
-        "tempered_post_nll": 0.32488867580212294,
-        "untempered_post_brier": 0.09588753474424616,
-        "tempered_post_brier": 0.09588753474424616,
-        "untempered_post_ece": 0.051751589812164184,
-        "tempered_post_ece": 0.051751589812164184,
-        "untempered_empirical_E_P0_lr": 0.8656376271447865,
-        "tempered_empirical_E_P0_lr": 0.8656376271447865
+        "prior_nll": 0.4924744041790858,
+        "untempered_post_nll": 0.3239024375761529,
+        "tempered_post_nll": 0.3239024375761529,
+        "untempered_post_brier": 0.09555206962819647,
+        "tempered_post_brier": 0.09555206962819647,
+        "untempered_post_ece": 0.05115350674269131,
+        "tempered_post_ece": 0.05115350674269131,
+        "untempered_empirical_E_P0_lr": 0.8626250061778077,
+        "tempered_empirical_E_P0_lr": 0.8626250061778077
       },
       "step_3_plus": {
         "n": 1818,
-        "prior_nll": 0.5592951596746745,
-        "untempered_post_nll": 0.3293144416422094,
-        "tempered_post_nll": 0.3293144416422094,
-        "untempered_post_brier": 0.09944986496016367,
-        "tempered_post_brier": 0.09944986496016367,
-        "untempered_post_ece": 0.037346285596974914,
-        "tempered_post_ece": 0.037346285596974914,
-        "untempered_empirical_E_P0_lr": 0.8257138979540379,
-        "tempered_empirical_E_P0_lr": 0.8257138979540379
+        "prior_nll": 0.5586423196052358,
+        "untempered_post_nll": 0.3296204102016342,
+        "tempered_post_nll": 0.3296204102016342,
+        "untempered_post_brier": 0.09955368274650743,
+        "tempered_post_brier": 0.09955368274650743,
+        "untempered_post_ece": 0.03757818077995493,
+        "tempered_post_ece": 0.03757818077995493,
+        "untempered_empirical_E_P0_lr": 0.8269488279649939,
+        "tempered_empirical_E_P0_lr": 0.8269488279649939
       },
       "all_steps": {
         "n": 3388,
-        "prior_nll": 0.5275909590971875,
-        "untempered_post_nll": 0.3348415677786881,
-        "tempered_post_nll": 0.3348415677786881,
-        "untempered_post_brier": 0.10076330526752812,
-        "tempered_post_brier": 0.10076330526752812,
-        "untempered_post_ece": 0.04366244075786101,
-        "tempered_post_ece": 0.04366244075786101,
-        "untempered_empirical_E_P0_lr": 0.8230698275644758,
-        "tempered_empirical_E_P0_lr": 0.8230698275644758
+        "prior_nll": 0.52754906438931,
+        "untempered_post_nll": 0.3347996730708107,
+        "tempered_post_nll": 0.3347996730708107,
+        "untempered_post_brier": 0.1007456892172054,
+        "tempered_post_brier": 0.1007456892172054,
+        "untempered_post_ece": 0.04363416501177006,
+        "tempered_post_ece": 0.04363416501177006,
+        "untempered_empirical_E_P0_lr": 0.8230777620543369,
+        "tempered_empirical_E_P0_lr": 0.8230777620543369
       }
     }
   },
@@ -1242,8 +1252,8 @@
       "mean_decode_tok": 8.5,
       "mean_latency_ms": 226.45,
       "mean_base_draft_ms": 16.49,
-      "mean_cpu_controller_ms": 2.859,
-      "mean_e2e_latency_ms": 245.79,
+      "mean_cpu_controller_ms": 3.498,
+      "mean_e2e_latency_ms": 246.43,
       "p_holm": 0.010398
     },
     "StructVOI-Balanced": {
@@ -1265,8 +1275,8 @@
       "mean_decode_tok": 4.6,
       "mean_latency_ms": 134.38,
       "mean_base_draft_ms": 16.49,
-      "mean_cpu_controller_ms": 1.878,
-      "mean_e2e_latency_ms": 152.74,
+      "mean_cpu_controller_ms": 2.3,
+      "mean_e2e_latency_ms": 153.17,
       "p_holm": 0.010398
     },
     "StructVOI-LowCost": {
@@ -1288,8 +1298,8 @@
       "mean_decode_tok": 2.0,
       "mean_latency_ms": 61.9,
       "mean_base_draft_ms": 16.49,
-      "mean_cpu_controller_ms": 1.666,
-      "mean_e2e_latency_ms": 80.05,
+      "mean_cpu_controller_ms": 2.205,
+      "mean_e2e_latency_ms": 80.59,
       "p_holm": 0.010398
     },
     "Abl-Uncached-SameProbes-Bal": {
@@ -1311,8 +1321,8 @@
       "mean_decode_tok": 4.6,
       "mean_latency_ms": 618.76,
       "mean_base_draft_ms": 16.49,
-      "mean_cpu_controller_ms": 1.878,
-      "mean_e2e_latency_ms": 637.13,
+      "mean_cpu_controller_ms": 2.3,
+      "mean_e2e_latency_ms": 637.55,
       "p_holm": 0.010398
     },
     "Abl-Uncached-SameProbes-High": {
@@ -1334,8 +1344,8 @@
       "mean_decode_tok": 8.5,
       "mean_latency_ms": 1101.7,
       "mean_base_draft_ms": 16.49,
-      "mean_cpu_controller_ms": 2.859,
-      "mean_e2e_latency_ms": 1121.05,
+      "mean_cpu_controller_ms": 3.498,
+      "mean_e2e_latency_ms": 1121.69,
       "p_holm": 0.010398
     },
     "Abl-wo-RiskAwareDecode-HighAcc": {
@@ -1357,8 +1367,8 @@
       "mean_decode_tok": 8.5,
       "mean_latency_ms": 226.45,
       "mean_base_draft_ms": 16.49,
-      "mean_cpu_controller_ms": 2.859,
-      "mean_e2e_latency_ms": 245.79,
+      "mean_cpu_controller_ms": 3.498,
+      "mean_e2e_latency_ms": 246.43,
       "p_holm": 0.010398
     },
     "Abl-SymPolarity-5050-HighAcc": {
@@ -1472,8 +1482,8 @@
       "mean_decode_tok": 0.3,
       "mean_latency_ms": 21.87,
       "mean_base_draft_ms": 16.49,
-      "mean_cpu_controller_ms": 0.166,
-      "mean_e2e_latency_ms": 38.53,
+      "mean_cpu_controller_ms": 0.227,
+      "mean_e2e_latency_ms": 38.59,
       "p_holm": 0.293941
     }
   }

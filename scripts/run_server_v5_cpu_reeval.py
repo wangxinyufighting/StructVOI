@@ -351,9 +351,9 @@ def main() -> None:
     out_root = ROOT / "runs_v5"
     primary_dir = out_root / "v5_primary"
     cases_dir = out_root / "v5_cases"
-    noseq_dir = out_root / "v5_abl_noseq"
+    nonc_dir = out_root / "v5_abl_no_nc"
     step1_dir = out_root / "v5_abl_1step"
-    for d in (primary_dir, cases_dir, noseq_dir, step1_dir):
+    for d in (primary_dir, cases_dir, nonc_dir, step1_dir):
         d.mkdir(parents=True, exist_ok=True)
 
     jobs: list[tuple[str, list[str], Path]] = []
@@ -392,29 +392,32 @@ def main() -> None:
 
     for tr in TRACKS:
         tag, bench, samp, prob, sev, strg, strg_samp, msteps, ev = tr
-        # 1. Primary v5 (exact prior offset + DEV-gated sequential debiasing + exact 2-step + risk-aware decode + cases export)
+        # 1. Primary v5.1 (non-collapsibility beta_p>=1 + 3-strata EVOI + exact prior offset + DEV-gated seq + exact 2-step + risk-aware decode + heterogeneous atom costs + full cases export)
         out_p = primary_dir / f"{tag}.json"
         cases_p = cases_dir / f"{tag}_cases.jsonl"
         jobs.append((
-            f"v5:{tag}",
+            f"v51:{tag}",
             build_cmd(tag, bench, samp, prob, sev, strg, strg_samp, msteps, ev, out_p, [
                 "--lookahead-mode", "exact_2step",
                 "--seq-calibration-mode", "dev_gated",
+                "--n-prior-strata", "3",
                 "--export-cases-jsonl", str(cases_p),
             ]),
             out_p,
         ))
-        # 2. Ablation A: v5 without sequential tempering (isolates sequential cross-probe debiasing)
-        out_ns = noseq_dir / f"{tag}.json"
+        # 2. Ablation A: v5.0 baseline without Upgrade A (beta_p=1, strata=1, no seq) — isolates non-collapsibility + 3-strata EVOI
+        out_nc = nonc_dir / f"{tag}.json"
         jobs.append((
-            f"noseq:{tag}",
-            build_cmd(tag, bench, samp, prob, sev, strg, strg_samp, msteps, ev, out_ns, [
+            f"no_nc:{tag}",
+            build_cmd(tag, bench, samp, prob, sev, strg, strg_samp, msteps, ev, out_nc, [
                 "--lookahead-mode", "exact_2step",
                 "--seq-calibration-mode", "off",
+                "--no-noncollapsible-slope",
+                "--n-prior-strata", "1",
             ]),
-            out_ns,
+            out_nc,
         ))
-        # 3. Ablation B: v5 with Eq. (9) discounted_1step (isolates exact 2-step lookahead on closed-set)
+        # 3. Ablation B: v5.1 with Eq. (9) discounted_1step (isolates exact 2-step lookahead on closed-set)
         if bench in ("truthfulqa_mc2", "mmlu_pro", "cmb_multi", "multirc"):
             out_s1 = step1_dir / f"{tag}.json"
             jobs.append((
@@ -422,13 +425,25 @@ def main() -> None:
                 build_cmd(tag, bench, samp, prob, sev, strg, strg_samp, msteps, ev, out_s1, [
                     "--lookahead-mode", "discounted_1step",
                     "--seq-calibration-mode", "dev_gated",
+                    "--n-prior-strata", "3",
                 ]),
                 out_s1,
             ))
 
-    print(f"[LAUNCH] Running {len(jobs)} CPU evaluation jobs across 15 server tracks (max_workers=12)...", flush=True)
+    # Longest-job-first scheduling: start slow PTM & MMLU-Pro jobs immediately so total wall time drops ~2.5x!
+    def _prio(j: tuple[str, list[str], Path]) -> int:
+        lbl = j[0]
+        if "ptm_" in lbl:
+            return 0
+        if "mmlu_pro_" in lbl:
+            return 1
+        return 2
+
+    jobs.sort(key=_prio)
+
+    print(f"[LAUNCH] Running {len(jobs)} CPU evaluation jobs across 15 server tracks (max_workers=15, LJF order)...", flush=True)
     failures = []
-    with concurrent.futures.ProcessPoolExecutor(max_workers=12) as ex:
+    with concurrent.futures.ProcessPoolExecutor(max_workers=15) as ex:
         for label, rc, dt, msg in ex.map(_run_one_job, jobs):
             if rc != 0:
                 print(f"[FAIL] {label} (rc={rc}, {dt:.1f}s):\n{msg}", flush=True)

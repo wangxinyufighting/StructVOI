@@ -1,11 +1,20 @@
 {
   "benchmark": "cmb_multi",
+  "eval_split": "sealed_test",
   "n_calib": 400,
   "n_dev": 300,
   "n_sealed_test": 800,
   "sealed_test_ids_sha256_16": "9a8f5925e3acaa15",
+  "latency_audit_meta": {
+    "uncached_latency_source": "analytical_prefill_bound_2pf_plus_sf",
+    "strong_latency_source": "batch_amortized_avg",
+    "base_draft_latency_source": "batch_amortized_avg",
+    "verifier_probe_latency_source": "serial_single_query_gpu"
+  },
   "v5_config": {
     "use_exact_prior_offset": true,
+    "fit_noncollapsible_prior_slope": false,
+    "n_prior_strata": 1,
     "seq_calibration_mode": "off",
     "use_sequential_tempering": false,
     "lookahead_mode": "exact_2step",
@@ -24,6 +33,7 @@
       0.08269,
       0.03424
     ],
+    "cal_prior_slope_beta": 1.0,
     "cal_bidir_wz": 0.11693,
     "cal_sym_wz": 0.17875,
     "cal_unidir_wz": 0.07588,
@@ -143,39 +153,39 @@
       },
       "step_2": {
         "n": 618,
-        "prior_nll": 0.6464943187194013,
-        "untempered_post_nll": 0.5620308537004095,
-        "tempered_post_nll": 0.5620308537004095,
-        "untempered_post_brier": 0.19049206867249782,
-        "tempered_post_brier": 0.19049206867249782,
-        "untempered_post_ece": 0.06417837709688572,
-        "tempered_post_ece": 0.06417837709688572,
-        "untempered_empirical_E_P0_lr": 1.0689633523438293,
-        "tempered_empirical_E_P0_lr": 1.0689633523438293
+        "prior_nll": 0.6462603559475034,
+        "untempered_post_nll": 0.5631910444604089,
+        "tempered_post_nll": 0.5631910444604089,
+        "untempered_post_brier": 0.19105840119074827,
+        "tempered_post_brier": 0.19105840119074827,
+        "untempered_post_ece": 0.06574495046217017,
+        "tempered_post_ece": 0.06574495046217017,
+        "untempered_empirical_E_P0_lr": 1.0733526075915747,
+        "tempered_empirical_E_P0_lr": 1.0733526075915747
       },
       "step_3_plus": {
         "n": 1316,
-        "prior_nll": 0.5747470640151937,
-        "untempered_post_nll": 0.47972718313478374,
-        "tempered_post_nll": 0.47972718313478374,
-        "untempered_post_brier": 0.15723283465241475,
-        "tempered_post_brier": 0.15723283465241475,
-        "untempered_post_ece": 0.04233722110053893,
-        "tempered_post_ece": 0.04233722110053893,
-        "untempered_empirical_E_P0_lr": 0.8450884377177935,
-        "tempered_empirical_E_P0_lr": 0.8450884377177935
+        "prior_nll": 0.5748445084990358,
+        "untempered_post_nll": 0.4791699263399688,
+        "tempered_post_nll": 0.4791699263399688,
+        "untempered_post_brier": 0.1569648705373706,
+        "tempered_post_brier": 0.1569648705373706,
+        "untempered_post_ece": 0.041677861298426516,
+        "tempered_post_ece": 0.041677861298426516,
+        "untempered_empirical_E_P0_lr": 0.8429701457094176,
+        "tempered_empirical_E_P0_lr": 0.8429701457094176
       },
       "all_steps": {
         "n": 2629,
-        "prior_nll": 0.6220270353036661,
-        "untempered_post_nll": 0.5251611324782146,
-        "tempered_post_nll": 0.5251611324782146,
-        "untempered_post_brier": 0.1755864371446968,
-        "tempered_post_brier": 0.1755864371446968,
-        "untempered_post_ece": 0.039565962566749116,
-        "tempered_post_ece": 0.039565962566749116,
-        "untempered_empirical_E_P0_lr": 0.9357149262934442,
-        "tempered_empirical_E_P0_lr": 0.9357149262934442
+        "prior_nll": 0.6220208154283154,
+        "untempered_post_nll": 0.5251549126028641,
+        "tempered_post_nll": 0.5251549126028641,
+        "untempered_post_brier": 0.17558543019181766,
+        "tempered_post_brier": 0.17558543019181766,
+        "untempered_post_ece": 0.039628397216699085,
+        "tempered_post_ece": 0.039628397216699085,
+        "untempered_empirical_E_P0_lr": 0.9356816352935793,
+        "tempered_empirical_E_P0_lr": 0.9356816352935793
       }
     }
   },
@@ -1242,8 +1252,8 @@
       "mean_decode_tok": 6.6,
       "mean_latency_ms": 124.19,
       "mean_base_draft_ms": 12.07,
-      "mean_cpu_controller_ms": 2.87,
-      "mean_e2e_latency_ms": 139.13,
+      "mean_cpu_controller_ms": 2.692,
+      "mean_e2e_latency_ms": 138.95,
       "p_holm": 0.010398
     },
     "StructVOI-Balanced": {
@@ -1265,8 +1275,8 @@
       "mean_decode_tok": 3.0,
       "mean_latency_ms": 64.8,
       "mean_base_draft_ms": 12.07,
-      "mean_cpu_controller_ms": 2.081,
-      "mean_e2e_latency_ms": 78.95,
+      "mean_cpu_controller_ms": 2.016,
+      "mean_e2e_latency_ms": 78.88,
       "p_holm": 0.010398
     },
     "StructVOI-LowCost": {
@@ -1288,8 +1298,8 @@
       "mean_decode_tok": 0.7,
       "mean_latency_ms": 16.05,
       "mean_base_draft_ms": 12.07,
-      "mean_cpu_controller_ms": 1.437,
-      "mean_e2e_latency_ms": 29.55,
+      "mean_cpu_controller_ms": 1.635,
+      "mean_e2e_latency_ms": 29.75,
       "p_holm": 0.039592
     },
     "Abl-Uncached-SameProbes-Bal": {
@@ -1311,8 +1321,8 @@
       "mean_decode_tok": 3.0,
       "mean_latency_ms": 187.91,
       "mean_base_draft_ms": 12.07,
-      "mean_cpu_controller_ms": 2.081,
-      "mean_e2e_latency_ms": 202.06,
+      "mean_cpu_controller_ms": 2.016,
+      "mean_e2e_latency_ms": 202.0,
       "p_holm": 0.010398
     },
     "Abl-Uncached-SameProbes-High": {
@@ -1334,8 +1344,8 @@
       "mean_decode_tok": 6.6,
       "mean_latency_ms": 415.45,
       "mean_base_draft_ms": 12.07,
-      "mean_cpu_controller_ms": 2.87,
-      "mean_e2e_latency_ms": 430.39,
+      "mean_cpu_controller_ms": 2.692,
+      "mean_e2e_latency_ms": 430.21,
       "p_holm": 0.010398
     },
     "Abl-wo-RiskAwareDecode-HighAcc": {
@@ -1357,8 +1367,8 @@
       "mean_decode_tok": 6.6,
       "mean_latency_ms": 124.19,
       "mean_base_draft_ms": 12.07,
-      "mean_cpu_controller_ms": 2.87,
-      "mean_e2e_latency_ms": 139.13,
+      "mean_cpu_controller_ms": 2.692,
+      "mean_e2e_latency_ms": 138.95,
       "p_holm": 0.010398
     },
     "Abl-SymPolarity-5050-HighAcc": {
@@ -1472,8 +1482,8 @@
       "mean_decode_tok": 0.2,
       "mean_latency_ms": 5.5,
       "mean_base_draft_ms": 12.07,
-      "mean_cpu_controller_ms": 0.155,
-      "mean_e2e_latency_ms": 17.72,
+      "mean_cpu_controller_ms": 0.178,
+      "mean_e2e_latency_ms": 17.75,
       "p_holm": 1.0
     }
   }
