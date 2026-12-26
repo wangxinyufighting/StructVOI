@@ -245,9 +245,15 @@ def evaluate_experiment(
     evidence_json: Path | None = None,
     use_exact_prior_offset: bool = True,
     use_sequential_tempering: bool = True,
+    seq_calibration_mode: str | None = None,
     lookahead_mode: str = "exact_2step",
     export_cases_jsonl: Path | None = None,
+    strong_samples_jsonl: Path | None = None,
 ) -> dict[str, Any]:
+    if seq_calibration_mode is None:
+        seq_mode = "dev_gated" if use_sequential_tempering else "off"
+    else:
+        seq_mode = seq_calibration_mode
     is_closed = benchmark in ("cmb_multi", "multirc", "mmlu_pro", "truthfulqa_mc2")
     min_size = 2 if benchmark == "cmb_multi" else 1
     max_size = 1 if benchmark == "mmlu_pro" else None
@@ -264,6 +270,11 @@ def evaluate_experiment(
     probe_map = {r["id"]: r for r in load_jsonl(probes_jsonl)}
     sevra_map = {r["id"]: r for r in load_jsonl(sevra_jsonl)} if (sevra_jsonl and sevra_jsonl.exists()) else {}
     strong_map = {r["id"]: r for r in load_jsonl(strong_jsonl)} if (strong_jsonl and strong_jsonl.exists()) else {}
+    strong_samples_map = (
+        {r["id"]: r for r in load_jsonl(strong_samples_jsonl)}
+        if (strong_samples_jsonl and strong_samples_jsonl.exists())
+        else {}
+    )
     ev_map = json.loads(evidence_json.read_text(encoding="utf-8")) if (evidence_json and evidence_json.exists()) else {}
 
     def assemble_item(rec: dict[str, Any], include_gold: bool) -> dict[str, Any] | None:
@@ -326,6 +337,7 @@ def evaluate_experiment(
             "base_lat_ms": base_lat_ms,
             "sevra": sevra_map.get(qid),
             "strong": strong_map.get(qid),
+            "strong_samples": strong_samples_map.get(qid),
         }
         if include_gold:
             item["gold"] = rec["label"]
@@ -424,8 +436,24 @@ def evaluate_experiment(
     dist_unidir = cal_unidir.get_verifier_distribution(has_evidence=0)
 
     # Fit optional OOF sequential step-tempering calibrator on calib_train adaptive rollouts
+    # When seq_mode == "dev_gated" (default), activate ONLY if n_calib >= 200 and held-out DEV
+    # adaptive rollouts confirm strictly lower post-probe NLL without degrading DEV utility.
+    seq_cal_cand: SequentialProbeCalibrator | None = None
     seq_cal: SequentialProbeCalibrator | None = None
-    if use_sequential_tempering and len(calib_items) >= 20:
+    seq_dev_gate: dict[str, Any] = {
+        "mode": seq_mode,
+        "activated": False,
+        "reason": "disabled" if seq_mode == "off" else "pending",
+    }
+    min_calib_for_dev_gated_seq = 200
+    should_fit_seq = (
+        (seq_mode == "always" and len(calib_items) >= 20)
+        or (seq_mode == "dev_gated" and len(calib_items) >= min_calib_for_dev_gated_seq)
+    )
+    if seq_mode == "dev_gated" and len(calib_items) < min_calib_for_dev_gated_seq:
+        seq_dev_gate["reason"] = f"n_calib={len(calib_items)}<{min_calib_for_dev_gated_seq}"
+
+    if should_fit_seq:
         from sklearn.model_selection import GroupKFold
 
         cal_groups = np.array([it["cluster_id"] for it in calib_items])
@@ -507,9 +535,12 @@ def evaluate_experiment(
         if oof_step_records:
             cal_p_ref = cal_asym.predict_prior_prob(p_cal)
             cal_llr_ref = cal_asym.predict_log_lr(p_cal, zu_cal, z_exc_neg=ze_cal)
-            seq_cal = SequentialProbeCalibrator(cal_asym, max_steps=max_steps).fit_from_step_records(
+            seq_cal_cand = SequentialProbeCalibrator(cal_asym, max_steps=max_steps).fit_from_step_records(
                 oof_step_records, calib_p_all=cal_p_ref, calib_base_log_lrs=cal_llr_ref
             )
+            if seq_mode == "always":
+                seq_cal = seq_cal_cand
+                seq_dev_gate.update({"activated": True, "reason": "always_mode"})
 
     # Fit naive independent Gaussian stats (external uncalibrated active baseline & ablation)
     zb_arr = np.asarray(zb_cal, dtype=np.float64)
@@ -618,6 +649,89 @@ def evaluate_experiment(
 
     eff_lookahead = lookahead_mode if is_closed else "discounted_1step"
 
+    # DEV-gated sequential calibration activation (strictly on DEV, zero test leakage!):
+    if seq_mode == "dev_gated" and seq_cal_cand is not None and dev_items:
+        gate_ctrl = StructVOIController(
+            risk_lambda=0.10, cost_eta=0.0, max_steps=max_steps, k_min=min_size,
+            risk_aware_decode=True, lookahead_mode=eff_lookahead,
+        )
+        dev_unt_scores: list[float] = []
+        dev_seq_scores: list[float] = []
+        dev_step_recs: list[AdaptiveStepRecord] = []
+        for it_d in dev_items:
+            ar_d = it_d["atom_rows"]
+            b0_d = build_initial_belief(it_d)
+            ip_d = b0_d.all_marginals() if is_closed else open_base_p_vec(it_d)
+            c_sf_d = _latency_cost_ratio(ar_d)
+
+            def _u_lr(v: int, _b: Any, _ar=ar_d, _ip=ip_d) -> float:
+                si, se = _extract_polarities(_ar[v])
+                return cal_asym.predict_lr(float(_ip[v]), si, z_exc_neg=se)
+
+            res_u = gate_ctrl.run(b0_d, _u_lr, lambda v, b: dist_bidir, cost_prefill=0.0, cost_suffix=0.0)
+            pred_u = [it_d["atom_keys"][i] for i in sorted(res_u.final_action)]
+            dev_unt_scores.append(_score_prediction(benchmark, pred_u, it_d["gold"]))
+
+            b_tr_d = b0_d.copy()
+            prev_llrs_d: list[float] = []
+            for st_i, v_q in enumerate(res_u.queried_atoms):
+                si_q, se_q = _extract_polarities(ar_d[v_q])
+                base_llr = float(cal_asym.predict_log_lr(float(ip_d[v_q]), si_q, z_exc_neg=se_q)[0])
+                dev_step_recs.append(
+                    AdaptiveStepRecord(
+                        step=st_i,
+                        p_before=float(b_tr_d.marginal(v_q)),
+                        p_initial=float(b0_d.marginal(v_q)),
+                        base_log_lr=base_llr,
+                        y_true=_atom_is_positive(benchmark, ar_d[v_q]["atom_key"], it_d["gold"]),
+                        mean_prev_log_lr=float(np.mean(prev_llrs_d)) if prev_llrs_d else 0.0,
+                    )
+                )
+                prev_llrs_d.append(base_llr)
+                b_tr_d = b_tr_d.update(v_q, float(np.exp(base_llr)))
+
+            hist_d: list[float] = []
+
+            def _s_lr(v: int, _b: Any, st: int, _ar=ar_d, _ip=ip_d, _h=hist_d) -> float:
+                if st == 0:
+                    _h.clear()
+                si, se = _extract_polarities(_ar[v])
+                base_llr = float(cal_asym.predict_log_lr(float(_ip[v]), si, z_exc_neg=se)[0])
+                val = seq_cal_cand.predict_step_lr(st, float(_ip[v]), si, z_exc_neg=se, prev_base_log_lrs=_h)
+                _h.append(base_llr)
+                return val
+
+            res_s = gate_ctrl.run(
+                b0_d, _u_lr, lambda v, b: dist_bidir, cost_prefill=0.0, cost_suffix=0.0,
+                step_probe_lr_fn=_s_lr,
+                step_verifier_dist_fn=lambda v, b, st: seq_cal_cand.get_step_verifier_distribution(st),
+            )
+            pred_s = [it_d["atom_keys"][i] for i in sorted(res_s.final_action)]
+            dev_seq_scores.append(_score_prediction(benchmark, pred_s, it_d["gold"]))
+
+        dev_audit = seq_cal_cand.audit_adaptive_steps(dev_step_recs)
+        all_bkt = dev_audit["buckets"].get("all_steps", {})
+        dev_unt_nll = float(all_bkt.get("untempered_post_nll", 0.0))
+        dev_seq_nll = float(all_bkt.get("tempered_post_nll", 0.0))
+        dev_unt_sc = float(np.mean(dev_unt_scores))
+        dev_seq_sc = float(np.mean(dev_seq_scores))
+        nll_gain = dev_unt_nll - dev_seq_nll
+        sc_diff = dev_seq_sc - dev_unt_sc
+        activate = (all_bkt.get("n", 0) >= 100) and (nll_gain > 0.002) and (sc_diff >= -0.002)
+        if activate:
+            seq_cal = seq_cal_cand
+        seq_dev_gate.update({
+            "activated": bool(activate),
+            "reason": "dev_nll_and_utility_pass" if activate else "dev_gate_rejected_kept_base",
+            "dev_n_steps": int(all_bkt.get("n", 0)),
+            "dev_unt_nll": round(dev_unt_nll, 5),
+            "dev_seq_nll": round(dev_seq_nll, 5),
+            "dev_nll_gain": round(nll_gain, 5),
+            "dev_unt_score": round(dev_unt_sc, 5),
+            "dev_seq_score": round(dev_seq_sc, 5),
+            "dev_score_diff": round(sc_diff, 5),
+        })
+
     def _make_step_fns(
         arows_q: list[dict[str, Any]],
         init_p_q: np.ndarray,
@@ -724,8 +838,8 @@ def evaluate_experiment(
             }
 
         has_strong = bool(strong_map)
-        has_strong_trajs = has_strong and any(
-            bool(it["strong"] and it["strong"].get("trajectories")) for it in items
+        has_strong_trajs = bool(strong_samples_map) or (
+            has_strong and any(len((it["strong"] or {}).get("trajectories") or []) >= 3 for it in items)
         )
         all_names = [
             "Greedy", "SC@1", "SC@3", "SC@5", "SC@10", "SC@20",
@@ -744,7 +858,7 @@ def evaluate_experiment(
         if has_strong:
             all_names += ["Cheap-Check-Strong", "Full-Strong-Solver"]
         if has_strong_trajs:
-            all_names += ["Strong-SC@3", "Strong-CISC@3"]
+            all_names += ["Strong-SC@3", "Strong-CISC@3", "Strong-SC@10", "Strong-CISC@10"]
         all_names += [
             "StructVOI-HighAcc", "StructVOI-Balanced", "StructVOI-LowCost",
             "Abl-Uncached-SameProbes-Bal", "Abl-Uncached-SameProbes-High",
@@ -1254,19 +1368,24 @@ def evaluate_experiment(
                     else:
                         record("Cheap-Check-Strong", a0_items, False, 0, 0.0, 0.0, 0.0, 0.0)
                     if has_strong_trajs:
-                        st_trajs_raw = st.get("trajectories") or []
+                        st_src = it.get("strong_samples") or st
+                        st_trajs_raw = st_src.get("trajectories") or []
                         st_sets = [frozenset(t["parsed"]) for t in st_trajs_raw if t.get("parsed")]
                         st_lps = [float(t.get("mean_logprob", 0.0)) for t in st_trajs_raw if t.get("parsed")]
-                        st_per_ms = float(st.get("avg_sample_latency_ms", st_lat))
-                        sc3_set, k_sc3 = strong_model_sampling_baseline(st_sets, None, k_samples=3, is_closed=is_closed, use_cisc=False)
-                        cisc3_set, k_cisc3 = strong_model_sampling_baseline(st_sets, st_lps, k_samples=3, is_closed=is_closed, use_cisc=True)
-                        record("Strong-SC@3", sorted(sc3_set) if sc3_set else st_pred, True, 0, st_pf, 0.0, st_dec * k_sc3, st_per_ms * max(1, k_sc3), base_ms=0.0)
-                        record("Strong-CISC@3", sorted(cisc3_set) if cisc3_set else st_pred, True, 0, st_pf, 0.0, st_dec * k_cisc3, st_per_ms * max(1, k_cisc3), base_ms=0.0)
+                        tot_st_k = max(1, len(st_trajs_raw))
+                        st_batch_full_ms = float(st_src.get("avg_sample_batch_latency_ms", st_lat * tot_st_k))
+                        for k_s in (3, 10):
+                            sc_set, k_eff = strong_model_sampling_baseline(st_sets, None, k_samples=k_s, is_closed=is_closed, use_cisc=False)
+                            cisc_set, _ = strong_model_sampling_baseline(st_sets, st_lps, k_samples=k_s, is_closed=is_closed, use_cisc=True)
+                            lat_ks = st_batch_full_ms * (max(1, k_eff) / tot_st_k)
+                            dec_ks = float(sum(t.get("decode_tokens", 0) for t in st_trajs_raw[:k_eff])) if st_trajs_raw else st_dec * k_s
+                            record(f"Strong-SC@{k_s}", sorted(sc_set) if sc_set else st_pred, True, 0, st_pf, 0.0, dec_ks, lat_ks, base_ms=0.0)
+                            record(f"Strong-CISC@{k_s}", sorted(cisc_set) if cisc_set else st_pred, True, 0, st_pf, 0.0, dec_ks, lat_ks, base_ms=0.0)
                 else:
                     for nm in ("Full-Strong-Solver", "Cheap-Check-Strong"):
                         record(nm, a0_items, False, 0, 0.0, 0.0, 0.0, 0.0, base_ms=0.0 if nm == "Full-Strong-Solver" else None)
                     if has_strong_trajs:
-                        for nm in ("Strong-SC@3", "Strong-CISC@3"):
+                        for nm in ("Strong-SC@3", "Strong-CISC@3", "Strong-SC@10", "Strong-CISC@10"):
                             record(nm, a0_items, False, 0, 0.0, 0.0, 0.0, 0.0, base_ms=0.0)
 
         aux_meta = {
@@ -1551,6 +1670,7 @@ def evaluate_experiment(
         "sealed_test_ids_sha256_16": test_id_sha,
         "v5_config": {
             "use_exact_prior_offset": exact_off,
+            "seq_calibration_mode": seq_mode,
             "use_sequential_tempering": bool(seq_cal is not None),
             "lookahead_mode": eff_lookahead,
             "risk_aware_decode": True,
@@ -1563,6 +1683,7 @@ def evaluate_experiment(
             "cal_sym_wz": round(cal_sym.wz_, 5),
             "cal_unidir_wz": round(cal_unidir.wz_, 5),
             "martingale_shift": round(cal_asym.martingale_shift_no_ev_, 6),
+            "seq_dev_gate": seq_dev_gate,
             "seq_step_taus": [round(t, 4) for t in seq_cal.step_taus_] if seq_cal is not None else None,
             "seq_step_gammas": [round(g, 4) for g in seq_cal.step_gammas_] if seq_cal is not None else None,
             "bidir_lr_range": [round(dist_bidir.lr_min, 4), round(dist_bidir.lr_max, 4)],
@@ -1614,6 +1735,7 @@ def main() -> None:
     parser.add_argument("--probes-jsonl", type=Path, required=True)
     parser.add_argument("--sevra-jsonl", type=Path, default=None)
     parser.add_argument("--strong-jsonl", type=Path, default=None)
+    parser.add_argument("--strong-samples-jsonl", type=Path, default=None)
     parser.add_argument("--out-json", type=Path, required=True)
     parser.add_argument("--k-base", type=int, default=10)
     parser.add_argument("--max-steps", type=int, default=8)
@@ -1621,12 +1743,21 @@ def main() -> None:
     parser.add_argument("--no-exact-prior-offset", action="store_true")
     parser.add_argument("--no-sequential-tempering", action="store_true")
     parser.add_argument(
+        "--seq-calibration-mode",
+        choices=["dev_gated", "always", "off"],
+        default=None,
+    )
+    parser.add_argument(
         "--lookahead-mode",
         choices=["discounted_1step", "exact_2step", "exact_dp"],
         default="exact_2step",
     )
     parser.add_argument("--export-cases-jsonl", type=Path, default=None)
     args = parser.parse_args()
+
+    seq_mode_arg = args.seq_calibration_mode
+    if seq_mode_arg is None:
+        seq_mode_arg = "off" if args.no_sequential_tempering else "dev_gated"
 
     res = evaluate_experiment(
         benchmark=args.benchmark,
@@ -1639,9 +1770,11 @@ def main() -> None:
         max_steps=args.max_steps,
         evidence_json=args.evidence_json,
         use_exact_prior_offset=not args.no_exact_prior_offset,
-        use_sequential_tempering=not args.no_sequential_tempering,
+        use_sequential_tempering=seq_mode_arg != "off",
+        seq_calibration_mode=seq_mode_arg,
         lookahead_mode=args.lookahead_mode,
         export_cases_jsonl=args.export_cases_jsonl,
+        strong_samples_jsonl=args.strong_samples_jsonl,
     )
     print(f"\n=== SEALED TEST SUMMARY ({args.benchmark}) ===", flush=True)
     print("Calibration:", res["calibration_diagnostics"], flush=True)
