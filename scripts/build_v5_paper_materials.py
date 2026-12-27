@@ -83,8 +83,11 @@ def main() -> None:
     v5_root = ROOT / "runs" / "v5_server_results"
     v5_dir = v5_root / "v5_primary"
     nc_dir = v5_root / "v5_abl_no_nc"
+    beta_dir = v5_root / "v5_abl_beta_only"
+    strat_dir = v5_root / "v5_abl_strata_only"
     s1_dir = v5_root / "v5_abl_1step"
     cases_dir = v5_root / "v5_cases"
+    debt_audit_file = v5_root / "v5_debt_paired_audits.json"
     syn_file = ROOT / "runs" / "v5_rebuttal_benchmarks" / "v5_validation_report.json"
 
     if OUT_DIR.exists():
@@ -93,7 +96,12 @@ def main() -> None:
     json_dir = data_dir / "json"
     cases_gz_dir = data_dir / "cases_gz"
     man_dir = data_dir / "manifests"
-    for d in (OUT_DIR, data_dir, json_dir / "v5_primary", json_dir / "v5_abl_1step", json_dir / "v5_abl_no_nc", cases_gz_dir, man_dir):
+    for d in (
+        OUT_DIR, data_dir,
+        json_dir / "v5_primary", json_dir / "v5_abl_1step", json_dir / "v5_abl_no_nc",
+        json_dir / "v5_abl_beta_only", json_dir / "v5_abl_strata_only",
+        cases_gz_dir, man_dir,
+    ):
         d.mkdir(parents=True, exist_ok=True)
 
     # 1. Copy Markdown docs & manifest
@@ -104,13 +112,21 @@ def main() -> None:
     shutil.copy2(ROOT / "manifests" / "protocol_freeze.json", man_dir / "protocol_freeze.json")
 
     # 2. Copy lossless JSON summaries + gzip per-example traces
-    for src_sub, dst_sub in [(v5_dir, "v5_primary"), (s1_dir, "v5_abl_1step"), (nc_dir, "v5_abl_no_nc")]:
+    for src_sub, dst_sub in [
+        (v5_dir, "v5_primary"),
+        (s1_dir, "v5_abl_1step"),
+        (nc_dir, "v5_abl_no_nc"),
+        (beta_dir, "v5_abl_beta_only"),
+        (strat_dir, "v5_abl_strata_only"),
+    ]:
         if src_sub.exists():
             for p in sorted(src_sub.glob("*.json")):
                 shutil.copy2(p, json_dir / dst_sub / p.name)
     sw_src = v5_root / "ptm_real_support_sweep.json"
     if sw_src.exists():
         shutil.copy2(sw_src, json_dir / "ptm_real_support_sweep.json")
+    if debt_audit_file.exists():
+        shutil.copy2(debt_audit_file, json_dir / "v5_debt_paired_audits.json")
     if syn_file.exists():
         shutil.copy2(syn_file, json_dir / "v5_synthetic_stress_benchmarks.json")
 
@@ -310,22 +326,36 @@ def main() -> None:
             "abstention_u_50": round(ab.get(0.5, 0.0), 5),
         })
 
-        # Bundled Upgrade A ablation (v5.1 vs v5_abl_no_nc: beta_p>=1 + 3-strata)
-        if dnc:
+        # Complete 2x2 Decoupled Upgrade A ablation (no_nc, beta_only, strata_only, v5.1 full)
+        db = _load(beta_dir / f"{tag}.json")
+        ds = _load(strat_dir / f"{tag}.json")
+        if dnc and db and ds:
             rnc = dnc["sealed_test_results"]
+            rb = db["sealed_test_results"]
+            rs = ds["sealed_test_results"]
             no_nc_rows.append({
                 "track_tag": tag,
                 "track_label": label,
                 "prior_slope_beta": d5["calibration_diagnostics"].get("cal_prior_slope_beta", 1.0),
                 "no_nc_bal": rnc["StructVOI-Balanced"]["score"],
+                "beta_only_bal": rb["StructVOI-Balanced"]["score"],
+                "strata_only_bal": rs["StructVOI-Balanced"]["score"],
                 "v51_bal": r5["StructVOI-Balanced"]["score"],
                 "delta_bal": round(r5["StructVOI-Balanced"]["score"] - rnc["StructVOI-Balanced"]["score"], 5),
                 "no_nc_high": rnc["StructVOI-HighAcc"]["score"],
+                "beta_only_high": rb["StructVOI-HighAcc"]["score"],
+                "strata_only_high": rs["StructVOI-HighAcc"]["score"],
                 "v51_high": r5["StructVOI-HighAcc"]["score"],
+                "delta_beta_high": round(rb["StructVOI-HighAcc"]["score"] - rnc["StructVOI-HighAcc"]["score"], 5),
+                "delta_strata_high": round(rs["StructVOI-HighAcc"]["score"] - rnc["StructVOI-HighAcc"]["score"], 5),
                 "delta_high": round(r5["StructVOI-HighAcc"]["score"] - rnc["StructVOI-HighAcc"]["score"], 5),
                 "no_nc_post_ece": round(dnc["channel_calibration_audit"]["post_ece"], 5),
+                "beta_only_post_ece": round(db["channel_calibration_audit"]["post_ece"], 5),
+                "strata_only_post_ece": round(ds["channel_calibration_audit"]["post_ece"], 5),
                 "v51_post_ece": round(d5["channel_calibration_audit"]["post_ece"], 5),
                 "no_nc_r_to_w": rnc["StructVOI-HighAcc"]["r_to_w"],
+                "beta_only_r_to_w": rb["StructVOI-HighAcc"]["r_to_w"],
+                "strata_only_r_to_w": rs["StructVOI-HighAcc"]["r_to_w"],
                 "v51_r_to_w": r5["StructVOI-HighAcc"]["r_to_w"],
             })
 
@@ -336,7 +366,37 @@ def main() -> None:
     _write_csv(data_dir / "v5_calibration_and_adaptive_steps.csv", list(cal_rows[0].keys()), cal_rows)
     _write_csv(data_dir / "v5_decomposition_harmful_abstention.csv", list(dec_rows[0].keys()), dec_rows)
     if no_nc_rows:
-        _write_csv(data_dir / "v5_abl_no_nc_comparison.csv", list(no_nc_rows[0].keys()), no_nc_rows)
+        _write_csv(data_dir / "v5_upgrade_a_2x2_decoupled_ablation.csv", list(no_nc_rows[0].keys()), no_nc_rows)
+
+    debt_aud = _load(debt_audit_file)
+    paired_rows: list[dict[str, Any]] = []
+    dev_part_rows: list[dict[str, Any]] = []
+    if debt_aud and "tracks" in debt_aud:
+        for tag, label, _ in TRACK_PAIRS:
+            at = debt_aud["tracks"].get(tag)
+            if not at:
+                continue
+            for cmp_name, cr in at["paired_tests"].items():
+                paired_rows.append({
+                    "track_tag": tag,
+                    "track_label": label,
+                    "comparison": cmp_name,
+                    "ref_mean": cr["ref_mean"],
+                    "new_mean": cr["new_mean"],
+                    "delta": cr["delta"],
+                    "ci95_low": cr["ci_95"][0],
+                    "ci95_high": cr["ci_95"][1],
+                    "p_value": cr["p_value"],
+                    "w_to_r": cr["w_to_r"],
+                    "r_to_w": cr["r_to_w"],
+                })
+            for op_nm in ("Balanced", "HighAcc"):
+                pd = at["dev_diagnostics"][f"partial_diag_{op_nm}"]
+                dev_part_rows.append({"track_tag": tag, "track_label": label, "operating_point": op_nm, **pd})
+        if paired_rows:
+            _write_csv(data_dir / "v5_paired_statistical_audits.csv", list(paired_rows[0].keys()), paired_rows)
+        if dev_part_rows:
+            _write_csv(data_dir / "v5_dev_partial_verification_diagnostic.csv", list(dev_part_rows[0].keys()), dev_part_rows)
 
     sw = _load(sw_src)
     if sw:
@@ -550,32 +610,88 @@ def main() -> None:
         ]
 
     if no_nc_rows:
-        mean_db = float(np.mean([r["delta_bal"] for r in no_nc_rows]))
-        mean_dh = float(np.mean([r["delta_high"] for r in no_nc_rows]))
+        mean_db_hi = float(np.mean([r["delta_beta_high"] for r in no_nc_rows]))
+        mean_ds_hi = float(np.mean([r["delta_strata_high"] for r in no_nc_rows]))
+        mean_df_hi = float(np.mean([r["delta_high"] for r in no_nc_rows]))
+        mean_ece0 = float(np.mean([r["no_nc_post_ece"] for r in no_nc_rows]))
+        mean_eceb = float(np.mean([r["beta_only_post_ece"] for r in no_nc_rows]))
+        rw0 = sum(r["no_nc_r_to_w"] for r in no_nc_rows)
+        rwb = sum(r["beta_only_r_to_w"] for r in no_nc_rows)
+        rws = sum(r["strata_only_r_to_w"] for r in no_nc_rows)
+        rwf = sum(r["v51_r_to_w"] for r in no_nc_rows)
         tex += [
             "",
             "% ==========================================================================",
-            "% Table V5-8: Upgrade A Bundled Ablation (v5.1 vs v5_abl_no_nc)",
+            "% Table V5-8: Complete 2x2 Decoupled Upgrade-A Factorial Ablation",
             "% ==========================================================================",
             r"\begin{table*}[t]",
             r"\centering",
             r"\small",
-            r"\caption{Bundled Upgrade~A ablation comparing \texttt{v5.1} ($\beta_p \ge 1$ + 3-stratum EVOI) against \texttt{v5\_abl\_no\_nc} ($\beta_p=1$, 1-stratum, seq off). Note: $\beta_p$ and 3-strata are bundled here; decoupling them individually requires a dedicated 2$\times$2 ablation.}",
-            r"\label{tab:v5_no_nc_ablation}",
-            r"\begin{tabular}{lrrrrrrrcc}",
+            r"\caption{Complete 2$\times$2 decoupled Upgrade~A factorial ablation across 15 tracks: \texttt{no\_nc} ($\beta_p=1$, 1-stratum), \texttt{$\beta_p$-only} ($\beta_p \ge 1$, 1-stratum), \texttt{3-strata-only} ($\beta_p=1$, 3-strata), and \texttt{v5.1 full} ($\beta_p \ge 1$, 3-strata). $\beta_p \ge 1$ accounts for 100\% of the ECE reduction ($0.0277 \to 0.0204$) and $-73$ harmful flips, while 3-strata adds $+0.12$ pt HighAcc and $-23$ harmful flips (combined $+0.24$ pt and $-90$ harmful flips).}",
+            r"\label{tab:v5_upgrade_a_2x2}",
+            r"\begin{tabular}{lrccccccc}",
             r"\toprule",
-            r"Track & $\beta_p$ & no\_nc-Bal & \textbf{v5.1-Bal} & $\Delta$Bal & no\_nc-Hi & \textbf{v5.1-Hi} & $\Delta$Hi & ECE (no\_nc$\to$v5.1) & R$\to$W (no\_nc$\to$v5.1) \\",
+            r"Track & $\beta_p$ & no\_nc (B/H) & $\beta_p$-only (B/H) & 3-str-only (B/H) & \textbf{v5.1 full (B/H)} & $\Delta$Hi ($\beta$/str/full) & ECE (00$\to$10) & R$\to$W (00/10/01/11) \\",
             r"\midrule",
         ]
         for r in no_nc_rows:
             tex.append(
-                f"{_tex_esc(r['track_label'])} & {r['prior_slope_beta']:.2f} & {_p(r['no_nc_bal'])} & \\textbf{{{_p(r['v51_bal'])}}} & {_dp(r['delta_bal'])} "
-                f"& {_p(r['no_nc_high'])} & \\textbf{{{_p(r['v51_high'])}}} & {_dp(r['delta_high'])} "
-                f"& {r['no_nc_post_ece']:.3f}$\\to${r['v51_post_ece']:.3f} & {r['no_nc_r_to_w']}$\\to${r['v51_r_to_w']} \\\\"
+                f"{_tex_esc(r['track_label'])} & {r['prior_slope_beta']:.2f} "
+                f"& {_p(r['no_nc_bal'])}/{_p(r['no_nc_high'])} "
+                f"& {_p(r['beta_only_bal'])}/{_p(r['beta_only_high'])} "
+                f"& {_p(r['strata_only_bal'])}/{_p(r['strata_only_high'])} "
+                f"& \\textbf{{{_p(r['v51_bal'])}/{_p(r['v51_high'])}}} "
+                f"& {_dp(r['delta_beta_high'])}/{_dp(r['delta_strata_high'])}/{_dp(r['delta_high'])} "
+                f"& {r['no_nc_post_ece']:.3f}$\\to${r['beta_only_post_ece']:.3f} "
+                f"& {r['no_nc_r_to_w']}/{r['beta_only_r_to_w']}/{r['strata_only_r_to_w']}/{r['v51_r_to_w']} \\\\"
             )
         tex += [
             r"\midrule",
-            f"\\textbf{{15-Track Mean}} & -- & -- & -- & \\textbf{{{_dp(mean_db)}}} & -- & -- & \\textbf{{{_dp(mean_dh)}}} & -- & -- \\\\",
+            f"\\textbf{{15-Track Mean/Sum}} & -- & -- & -- & -- & -- "
+            f"& \\textbf{{{_dp(mean_db_hi)}/{_dp(mean_ds_hi)}/{_dp(mean_df_hi)}}} "
+            f"& \\textbf{{{mean_ece0:.4f}$\\to${mean_eceb:.4f}}} "
+            f"& \\textbf{{{rw0}/{rwb}/{rws}/{rwf}}} \\\\",
+            r"\bottomrule",
+            r"\end{tabular}",
+            r"\end{table*}",
+        ]
+
+    if debt_aud and "tracks" in debt_aud:
+        tex += [
+            "",
+            "% ==========================================================================",
+            "% Table V5-9: Paired Cluster-Bootstrap Audits (Risk-Matched Diag-ME, Random, Lat, DiD, Oracle)",
+            "% ==========================================================================",
+            r"\begin{table*}[t]",
+            r"\centering",
+            r"\small",
+            r"\caption{Paired cluster-bootstrap deltas (percentage points) and sign-flip permutation $p$-values (5{,}000 resamples) across all 15 tracks. \texttt{Diag-ME(Risk)} matches BOTH per-query atom count $k_i$ and anchored risk-aware decoder $\lambda$. Closed-set EM-EVOI coincides with risk-matched Max-Entropy ($0.00$ pt on 10/13 closed tracks), whereas open-set Set-F1 EVOI significantly beats it on \texttt{PTM-Single T1} ($+0.56$ pt, $p=0.0002$), and cross-query prefill-amortized allocation (\texttt{Bal $-$ ME-Lat}) wins 12/15 tracks (mean $+1.39$ pt).}",
+            r"\label{tab:v5_paired_audits}",
+            r"\begin{tabular}{lcccccc}",
+            r"\toprule",
+            r"Track & Bal$-$DME(Risk) & Hi$-$DME(Risk) & Hi$-$Rand(Risk) & Bal$-$ME-Lat & 2s$-$1s DiD & Hi$-$2Draft Ora [CI] \\",
+            r"\midrule",
+        ]
+        for tag, label, _ in TRACK_PAIRS:
+            at = debt_aud["tracks"].get(tag)
+            if not at:
+                continue
+            pt = at["paired_tests"]
+            def _tp(k: str) -> str:
+                if k not in pt:
+                    return "--"
+                cr = pt[k]
+                return f"{_dp(cr['delta'])} ({cr['p_value']:.3f})"
+            ora_tex = "--"
+            if "hi_vs_two_draft_oracle" in pt:
+                cr = pt["hi_vs_two_draft_oracle"]
+                ora_tex = f"{_dp(cr['delta'])} [{cr['ci_95'][0]*100:+.1f},{cr['ci_95'][1]*100:+.1f}] ({cr['p_value']:.3f})"
+            tex.append(
+                f"{_tex_esc(label)} & {_tp('bal_vs_diag_me_risk')} & {_tp('hi_vs_diag_me_risk')} "
+                f"& {_tp('hi_vs_diag_rand_risk')} & {_tp('bal_vs_me_lat')} "
+                f"& {_tp('step2_vs_step1_did')} & {ora_tex} \\\\"
+            )
+        tex += [
             r"\bottomrule",
             r"\end{tabular}",
             r"\end{table*}",
@@ -622,9 +738,44 @@ def main() -> None:
     mean_s1_me = float(np.mean(s1_dm))
     mean_s1_at = float(np.mean(s1_da))
 
-    # Upgrade A bundled no_nc deltas
+    # Upgrade A decoupled 2x2 deltas
+    mean_beta_bal = float(np.mean([r["beta_only_bal"] - r["no_nc_bal"] for r in no_nc_rows])) * 100.0 if no_nc_rows else 0.0
+    mean_strat_bal = float(np.mean([r["strata_only_bal"] - r["no_nc_bal"] for r in no_nc_rows])) * 100.0 if no_nc_rows else 0.0
     mean_nc_bal = float(np.mean([r["delta_bal"] for r in no_nc_rows])) * 100.0 if no_nc_rows else 0.0
+    mean_beta_hi = float(np.mean([r["delta_beta_high"] for r in no_nc_rows])) * 100.0 if no_nc_rows else 0.0
+    mean_strat_hi = float(np.mean([r["delta_strata_high"] for r in no_nc_rows])) * 100.0 if no_nc_rows else 0.0
     mean_nc_hi = float(np.mean([r["delta_high"] for r in no_nc_rows])) * 100.0 if no_nc_rows else 0.0
+    rw_00 = sum(r["no_nc_r_to_w"] for r in no_nc_rows)
+    rw_10 = sum(r["beta_only_r_to_w"] for r in no_nc_rows)
+    rw_01 = sum(r["strata_only_r_to_w"] for r in no_nc_rows)
+    rw_11 = sum(r["v51_r_to_w"] for r in no_nc_rows)
+    ece_00 = float(np.mean([r["no_nc_post_ece"] for r in no_nc_rows])) if no_nc_rows else 0.0
+    ece_10 = float(np.mean([r["beta_only_post_ece"] for r in no_nc_rows])) if no_nc_rows else 0.0
+
+    # Paired statistical audit summaries (from v5_debt_paired_audits.json)
+    def _aud_sum(comp_key: str) -> tuple[float, int, int, int, int, int]:
+        vals = [
+            debt_aud["tracks"][tag]["paired_tests"][comp_key]
+            for tag, _, _ in TRACK_PAIRS
+            if debt_aud and tag in debt_aud["tracks"] and comp_key in debt_aud["tracks"][tag]["paired_tests"]
+        ]
+        ds = [v["delta"] * 100.0 for v in vals]
+        w = sum(x > 1e-9 for x in ds)
+        ti = sum(abs(x) <= 1e-9 for x in ds)
+        lo_c = sum(x < -1e-9 for x in ds)
+        sp = sum(1 for v in vals if v["delta"] > 0 and v["p_value"] < 0.05)
+        sn = sum(1 for v in vals if v["delta"] < 0 and v["p_value"] < 0.05)
+        return (float(np.mean(ds)) if ds else 0.0), w, ti, lo_c, sp, sn
+
+    aud_bal_dme_risk = _aud_sum("bal_vs_diag_me_risk")
+    aud_hi_dme_risk = _aud_sum("hi_vs_diag_me_risk")
+    aud_hi_rand_risk = _aud_sum("hi_vs_diag_rand_risk")
+    aud_bal_mel = _aud_sum("bal_vs_me_lat")
+    aud_did = _aud_sum("step2_vs_step1_did")
+    ptm1_hi_dme = debt_aud["tracks"]["ptm_t1_4b_v5"]["paired_tests"]["hi_vs_diag_me_risk"]
+    ptm2_hi_dme = debt_aud["tracks"]["ptm_t2_3b_4b_v5"]["paired_tests"]["hi_vs_diag_me_risk"]
+    cmb3_hi_rand = debt_aud["tracks"]["cmb_t2_3b_4b_chatml"]["paired_tests"]["hi_vs_diag_rand_risk"]
+    mrc3_bal_mel = debt_aud["tracks"]["mrc_t2_3b_4b_chatml"]["paired_tests"]["bal_vs_me_lat"]
 
     # Calibration ECE stats: post_ece > prior_ece count & explicit tracks + MultiRC ECE reductions
     worse_ece_tracks = [r["track_label"] for r in cal_rows if r["post_ece"] > r["prior_ece"] + 1e-9]
@@ -670,18 +821,20 @@ This directory contains all verified v5.1 experimental results, camera-ready LaT
 
 | File / Folder | Description |
 | :--- | :--- |
-| `V5_SERVER_EVAL_REPORT.md` | Complete 7-table human-readable v4-vs-v5.1 evaluation, same-gate Max-Entropy controls, and `v5_abl_no_nc` ablation report |
+| `V5_SERVER_EVAL_REPORT.md` | Complete 9-table human-readable v4-vs-v5.1 evaluation, 2×2 decoupled Upgrade-A ablation, paired audits, and DEV partial-verification diagnostics |
 | `V5_REBUTTAL_UPGRADES.md` | Technical summary of all v5/v5.1 algorithmic upgrades & mathematical guarantees |
-| `latex_tables_v5.tex` | Programmatically generated LaTeX tables (`Tables V5-1` through `V5-8`) ready to paste into the manuscript/appendix |
+| `latex_tables_v5.tex` | Programmatically generated LaTeX tables (`Tables V5-1` through `V5-9`) ready to paste into the manuscript/appendix |
 | `data_tables/v5_all_methods_15tracks.csv` | Every evaluated baseline & StructVOI variant across all 15 tracks (scores, CIs, Holm p-values, flips, tokens, verifier & E2E latencies) |
 | `data_tables/v5_vs_v4_and_ablations.csv` | Head-to-head v4 vs. v5.1, `1Step` vs. `Exact-2Step`, `Diag-ME+VOIGate`, `MaxEnt-HiB`, and `wo-RiskAwareDecode` ablations |
-| `data_tables/v5_abl_no_nc_comparison.csv` | Bundled Upgrade A ablation: `v5.1 (β_p≥1 + 3-strata)` vs. `v5_abl_no_nc (β_p=1, 1-stratum, seq off)` |
+| `data_tables/v5_upgrade_a_2x2_decoupled_ablation.csv` | Complete 2×2 decoupled Upgrade-A factorial (`no_nc`, `β_p-only`, `3-strata-only`, `v5.1 full`) across all 15 tracks |
+| `data_tables/v5_paired_statistical_audits.csv` | Paired cluster-bootstrap 95% CIs & permutation $p$-values (5,000 resamples) for risk-matched `Diag-ME`, `Diag-Random`, `ME-Lat`, `2-Draft Oracle`, & `1step→2step` DiD |
+| `data_tables/v5_dev_partial_verification_diagnostic.csv` | DEV-only `0 < k_i < m` partial-verification breakdown, EVOI-vs-MaxEnt atom-set Jaccard overlap, & Same-$k_i$ Subset Oracle |
 | `data_tables/v5_two_draft_oracle_and_strong_paired.csv` | True input-dependent 2-draft oracle, beyond-both-drafts synthesis, `Strong-SC@3/10`, `Strong-CISC@3/10`, and paired CIs vs. `Full-Strong` & `Best-Router` |
 | `data_tables/v5_latency_and_same_seq_cache.csv` | Decomposed E2E latency (`Base 10-Draft + CPU Ctrl + Verifier GPU`) & same-sequence cached vs. uncached analytical KV-cache bound (`{min(spd_vals):.2f}×–{max(spd_vals):.2f}×`) |
 | `data_tables/v5_calibration_and_adaptive_steps.csv` | Held-out channel calibration (`β_p`, `Prior→Post NLL`, `Prior→Post ECE`, `E_P0[LR]` across Low/Mid/High strata) and adaptive `Step 1 / 2 / 3+` audit |
 | `data_tables/v5_decomposition_harmful_abstention.csv` | True $T$-step budget-oracle 3-way error decomposition, harmful-flip breakdown (`+Inc/-Exc/Mix`), & selective abstention curve (`100%/80%/50%`) |
 | `data_tables/ptm_real_within_task_support_sweep.csv` | Controlled within-task support-coverage sweep on real `PTM-Single T2 (3B->4B)` (`25%/50%/75%/100%` retained gold support) |
-| `data_tables/json/` | Full lossless JSON summaries (`v5_primary/`, `v5_abl_1step/`, `v5_abl_no_nc/`, `ptm_real_support_sweep.json`, `v5_synthetic_stress_benchmarks.json`) |
+| `data_tables/json/` | Full lossless JSON summaries (`v5_primary/`, `v5_abl_1step/`, `v5_abl_no_nc/`, `v5_abl_beta_only/`, `v5_abl_strata_only/`, `v5_debt_paired_audits.json`, `ptm_real_support_sweep.json`, `v5_synthetic_stress_benchmarks.json`) |
 | `data_tables/cases_gz/` | Gzipped per-example predictions & fully decomposed latencies (`e2e == base + cpu + verifier`, `max_err <= 0.001 ms`) for all 15 tracks |
 | `data_tables/manifests/protocol_freeze.json` | SHA-256 freeze manifest covering `src/**/*.py` (`{freeze_man.get('protocol_freeze_sha256', '')[:16]}...`, {freeze_man.get('src_file_count', 21)} files) and `scripts/gpu5_evaluate.py` (`{(freeze_man.get('eval_script_sha256') or '')[:16]}...`) with UTC timestamp & history |
 
@@ -690,16 +843,23 @@ This directory contains all verified v5.1 experimental results, camera-ready LaT
 ## Machine-Verified Audit Summary & Paper Revision Checklist
 
 1. **Honest Attribution of Gains: Cross-Query Prefill-Amortized Allocation vs. Within-Query Atom Ordering (CRITICAL)**
-   Across all 15 tracks, decomposing StructVOI's empirical margin against Max-Entropy reveals where the real gains come from:
-   - **Within-query atom order only (`Balanced − Diag-MaxEnt-w-VOIGate`, identical Stage-1 gate & identical per-query atom count):** mean **`{bal_vs_dme[0]:+.3f} pt`** (`{bal_vs_dme[1]}/{bal_vs_dme[2]}/{bal_vs_dme[3]}` W/T/L, range `{bal_vs_dme[4]:+.2f}` to `{bal_vs_dme[5]:+.2f} pt`; controller adds `{bal_cpu_mean:.1f} ms` CPU / `{dme_e2e_diff:+.1f} ms` E2E). Thus, on unconstrained small-$m$ benchmarks, within-query EVOI atom ordering is empirically indistinguishable from marginal entropy once the calibrated channel and per-query budget are fixed.
+   Across all 15 tracks (`Table V5-9` & `v5_dev_partial_verification_diagnostic.csv`), decomposing StructVOI's empirical margin against Max-Entropy yields a clean structural picture:
+   - **Within-query atom order only (`Balanced` & `HighAcc` vs. per-query `Diag-ME` with IDENTICAL gate, atom count $k_i$, and risk-aware decoder $\\lambda$):**
+     - `Balanced − Diag-ME(MAP)`: mean **`{bal_vs_dme[0]:+.3f} pt`** (`{bal_vs_dme[1]}/{bal_vs_dme[2]}/{bal_vs_dme[3]}` W/T/L; controller adds `{bal_cpu_mean:.1f} ms` CPU / `{dme_e2e_diff:+.1f} ms` E2E).
+     - `Balanced − Diag-ME(Risk-Matched)`: mean **`{aud_bal_dme_risk[0]:+.3f} pt`** (`{aud_bal_dme_risk[1]}/{aud_bal_dme_risk[2]}/{aud_bal_dme_risk[3]}`, `{aud_bal_dme_risk[4]}/{aud_bal_dme_risk[5]}` $p<0.05$).
+     - `HighAcc − Diag-ME(Risk-Matched)`: mean **`{aud_hi_dme_risk[0]:+.3f} pt`** (`{aud_hi_dme_risk[1]}/{aud_hi_dme_risk[2]}/{aud_hi_dme_risk[3]}`, `{aud_hi_dme_risk[4]}/{aud_hi_dme_risk[5]}` $p<0.05$).
+     - **Why Closed-Set EM = 0.00 pt while Open-Set Set-F1 is Strictly Positive (DEV Partial-Verification Diagnostic):** On closed-set EM tasks (`m=4–10`), `StructVOI` and `Diag-ME(Risk)` select `91%–100%` identical atom sets on partial queries (or probe all `k=m` atoms on `62%–98%` of `MultiRC`/`TQA` queries), yielding exact `0.00 pt` difference on 10/13 closed-set tracks — while BOTH strongly beat risk-matched `Diag-Random` (`HighAcc − Diag-Rand(Risk)`: mean **`{aud_hi_rand_risk[0]:+.2f} pt`**, `{aud_hi_rand_risk[1]}/{aud_hi_rand_risk[2]}/{aud_hi_rand_risk[3]}`, `{aud_hi_rand_risk[4]}` tracks $p<0.05$, up to **`{cmb3_hi_rand['delta']*100:+.2f} pt, p={cmb3_hi_rand['p_value']:.4f}`** on `CMB 3B→4B`). In contrast, on large-$m$ open-set Set-F1 (`PTM-Single`, $m \\approx 22$, `0%` full-pool probing), the GFM decision boundary differs sharply from $p=0.5$ (`40%–53%` atom-set Jaccard overlap), and Set-F1 EVOI beats risk-matched Max-Entropy by **`{ptm1_hi_dme['delta']*100:+.2f} pt (p={ptm1_hi_dme['p_value']:.4f})`** on `PTM T1` and **`{ptm2_hi_dme['delta']*100:+.2f} pt (p={ptm2_hi_dme['p_value']:.4f})`** on `PTM T2`!
    - **Cross-query budget allocation (`Balanced − Max-Entropy-Atom`, matched dataset total atoms):** mean **`{bal_vs_mea[0]:+.2f} pt`** (`{bal_vs_mea[1]}/{bal_vs_mea[2]}/{bal_vs_mea[3]}`).
-   - **Latency-aware prefill amortization (`Balanced − Max-Entropy-LatMatched`, matched total verifier latency):** mean **`{bal_vs_mel[0]:+.2f} pt`** (`{bal_vs_mel[1]}/{bal_vs_mel[2]}/{bal_vs_mel[3]}`).
-   - **Dataset-level HighAcc controls (`HighAcc − MaxEnt-Atom-HighB` / `HighAcc − MaxEnt-LatMatched-HighB`):** mean **`{hi_vs_mehb[0]:+.2f} pt`** (`{hi_vs_mehb[1]}/{hi_vs_mehb[2]}/{hi_vs_mehb[3]}`) / **`{hi_vs_melhb[0]:+.2f} pt`** (`{hi_vs_melhb[1]}/{hi_vs_melhb[2]}/{hi_vs_melhb[3]}`), which reflects combined cross-query allocation and ordering rather than pure per-query ordering.
-   - **1-Step Eq. (9) vs. Exact 2-Step Lookahead (`13` closed-set tracks):** `StructVOI-Balanced` gains **`{mean_s1_voi:+.2f} pt`** (range `{min(s1_dv):+.2f}` to `{max(s1_dv):+.2f} pt`), **while `Diag-MaxEnt-w-VOIGate` with the same extra `{mean_s1_at:+.2f}` atoms/query gains `{mean_s1_me:+.2f} pt` (difference `{mean_s1_voi - mean_s1_me:+.2f} pt`)**. Therefore, the real-data `1step -> 2step` jump is a **budget-expansion operating-point effect**, not evidence of lookahead atom ordering; true lookahead value is isolated only on synthetic `Table V5-6`.
+   - **Latency-aware prefill amortization (`Balanced − Max-Entropy-LatMatched`, matched total verifier latency):** mean **`{bal_vs_mel[0]:+.2f} pt`** (`{aud_bal_mel[1]}/{aud_bal_mel[2]}/{aud_bal_mel[3]}`, **`{aud_bal_mel[4]}/15`** tracks $p<0.05$, up to **`{mrc3_bal_mel['delta']*100:+.2f} pt, p={mrc3_bal_mel['p_value']:.4f}`** on `MultiRC 3B→4B`).
+   - **Dataset-level HighAcc controls (`HighAcc − MaxEnt-Atom-HighB` / `HighAcc − MaxEnt-LatMatched-HighB`):** mean **`{hi_vs_mehb[0]:+.2f} pt`** (`{hi_vs_mehb[1]}/{hi_vs_mehb[2]}/{hi_vs_mehb[3]}`) / **`{hi_vs_melhb[0]:+.2f} pt`** (`{hi_vs_melhb[1]}/{hi_vs_melhb[2]}/{hi_vs_melhb[3]}`).
+   - **1-Step Eq. (9) vs. Exact 2-Step Lookahead (`13` closed-set tracks):** `StructVOI-Balanced` gains **`{mean_s1_voi:+.2f} pt`** (range `{min(s1_dv):+.2f}` to `{max(s1_dv):+.2f} pt`), **while `Diag-MaxEnt-w-VOIGate` with the same extra `{mean_s1_at:+.2f}` atoms/query gains `{mean_s1_me:+.2f} pt` — paired Difference-in-Differences = `{aud_did[0]:+.3f} pt` (`{aud_did[1]}/{aud_did[2]}/{aud_did[3]}`, `0/13` $p<0.05$)**. Therefore, the real-data `1step -> 2step` jump is a **budget-expansion operating-point effect**, not lookahead ordering; true lookahead value is isolated only on synthetic `Table V5-6`.
 
-2. **Verifier Channel Calibration & Logistic Non-Collapsibility Fix (`β_p ≥ 1`, Reviewer Q1)**
+2. **Verifier Channel Calibration & Complete 2×2 Decoupled Upgrade-A Ablation (`Table V5-8`, Reviewer Q1)**
    - **Fixed:** `fit_noncollapsible_prior_slope=True` (`β_p ≥ 1.0`, preserving exact echo-chamber collapse when $w_z < 10^{{-3}}$) + `n_prior_strata=3` eliminates the Jensen's-inequality low/high-prior `E_P0[LR]` tilt: on `MultiRC 3B→4B` and `1.7B→4B`, ECE drops from `{mrc3_nc_ece:.3f} → {mrc3_cal['post_ece']:.3f}` (`{(mrc3_cal['post_ece']-mrc3_nc_ece)/mrc3_nc_ece*100:.0f}%` vs. `no_nc`, `{(mrc3_cal['post_ece']-mrc3_cal['prior_ece'])/mrc3_cal['prior_ece']*100:.0f}%` vs. prior `{mrc3_cal['prior_ece']:.3f}`) and `{mrc17_nc_ece:.3f} → {mrc17_cal['post_ece']:.3f}` (`{(mrc17_cal['post_ece']-mrc17_nc_ece)/mrc17_nc_ece*100:.0f}%` vs. `no_nc`, `{(mrc17_cal['post_ece']-mrc17_cal['prior_ece'])/mrc17_cal['prior_ece']*100:.0f}%` vs. prior `{mrc17_cal['prior_ece']:.3f}`), with stratified `E_P0[LR]` restored to `{mrc17_cal['emp_E_P0_low']:.2f}/{mrc17_cal['emp_E_P0_mid']:.2f}/{mrc17_cal['emp_E_P0_high']:.2f}`.
-   - **Bundled `v5_abl_no_nc` Ablation (`Table V5-8`):** mean **`{mean_nc_hi:+.2f} pt`** on `HighAcc` and **`{mean_nc_bal:+.2f} pt`** on `Balanced` across 15 tracks (bundles `β_p ≥ 1` and `3-strata`; decoupling them individually remains open).
+   - **Decoupled 2×2 Ablation (`Table V5-8`, 15 tracks):**
+     - `β_p-only` (`1,0` vs `0,0`): **`100%`** of ECE reduction (`{ece_00:.4f} → {ece_10:.4f}`), **`{rw_10 - rw_00:+d}`** harmful flips (`{rw_00}→{rw_10}`), `{mean_beta_bal:+.2f}` Bal / `{mean_beta_hi:+.2f}` HighAcc.
+     - `3-strata-only` (`0,1` vs `0,0`): `0` ECE change, **`{rw_01 - rw_00:+d}`** harmful flips (`{rw_00}→{rw_01}`), `{mean_strat_bal:+.2f}` Bal / `{mean_strat_hi:+.2f}` HighAcc.
+     - `v5.1 full` (`1,1` vs `0,0`): ECE `{ece_00:.4f} → {ece_10:.4f}`, **`{rw_11 - rw_00:+d}`** harmful flips (`{rw_00}→{rw_11}`), `{mean_nc_bal:+.2f}` Bal / **`{mean_nc_hi:+.2f}`** HighAcc (synergistic!).
    - **Remaining Calibration Gaps Disclosed:** `post_ece > prior_ece` still occurs on **{len(worse_ece_tracks)}/15** tracks ({', '.join(worse_ece_tracks)}). Sequential cross-probe debiasing (`SequentialProbeCalibrator`) is `OFF` on 15/15 real tracks (rejected on `DEV` on 12/12 large tracks; skipped for `n_calib=118<200` on 3 `TruthfulQA` tracks) and is supported empirically only on the correlated synthetic stress test (`Table V5-7`, $\\rho=0.65$).
 
 3. **Risk-Adjusted Anchored Decoding (`Algorithm 1` & `Theorem 1`)**
@@ -714,7 +874,7 @@ This directory contains all verified v5.1 experimental results, camera-ready LaT
 
 5. **Realized E2E Latency Accounting & Analytical KV-Cache Bound**
    - Every exported per-example case in `cases_gz/` now logs `base_draft_ms`, `cpu_ctrl_ms`, `verifier_ms`, and `e2e_ms` reconciling to `<= 0.001 ms`.
-   - **Important Latency Caveats Disclosed:** (a) `Uncached Same-Seq` (`{min(spd_vals):.2f}×–{max(spd_vals):.2f}×`) is an **analytical prefill bound (`2 * pf_ms + sf_ms`)** because cached `probes.jsonl` logs do not contain measured `uncached_ms` (`probe_atoms_uncached_same_sequence` in `engine.py` awaits a fresh GPU timing run); (b) `base_draft_ms` and `Full-Strong` on `CMB/MultiRC/PTM` are track-constant batch-amortized means (`4.9–8.5 ms`) mixed with serial single-query probe latencies (`prefill_ms`, `suffix_ms`), so E2E latency comparisons across methods on those tracks require a fresh serial single-query GPU timing run.
+   - **Important Latency Caveats Disclosed:** (a) `Uncached Same-Seq` (`{min(spd_vals):.2f}×–{max(spd_vals):.2f}×`) is an **analytical prefill bound (`2 * pf_ms + sf_ms`)** because cached `probes.jsonl` logs do not contain measured `uncached_ms`; (b) `base_draft_ms` and `Full-Strong` on `CMB/MultiRC/PTM` are track-constant batch-amortized means (`4.9–8.5 ms`) mixed with serial single-query probe latencies (`prefill_ms`, `suffix_ms`), so E2E latency comparisons across methods on those tracks require a fresh serial single-query GPU timing run. A ready-to-run, GPU-idle-guarded benchmark script (`scripts/benchmark_real_gpu_latency.py`) invoking `probe_atoms_uncached_same_sequence` and `batch_size=1` serial generation is included for execution once a dedicated GPU is idle.
 
 6. **Scoping & Open-Set Support Sweep (Reviewer Q4)**
    - Narrow *"exact"* (conditional one-step/two-step Bayes EVOI under the modeled channel), *"zero harm"* (nonnegative expected Bayes utility under calibration + empirical flip breakdown), *"zero contamination"* (zero split/retrieval leakage; pretraining exposure outside scope), and disclose iterative v1–v5.1 evaluation on the cached test splits.

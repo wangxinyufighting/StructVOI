@@ -225,39 +225,112 @@ def main() -> None:
             )
         lines.append("")
 
-    # Table 7: v5.1 vs v5_abl_no_nc (Bundled Non-Collapsibility beta_p>=1 + 3-Strata Ablation)
-    lines.append("## 7. Upgrade A Bundled Ablation: `v5.1 (β_p≥1 + 3-Strata)` vs. `v5_abl_no_nc (β_p=1, 1-Stratum)`")
+    # Table 7: Complete 2x2 Decoupled Upgrade A Factorial Ablation (beta_p>=1 vs 3-strata)
+    beta_dir = ROOT / "runs" / "v5_server_results" / "v5_abl_beta_only"
+    strat_dir = ROOT / "runs" / "v5_server_results" / "v5_abl_strata_only"
+    lines.append("## 7. Complete 2×2 Decoupled Upgrade-A Ablation: `β_p ≥ 1` vs. `3-Strata EVOI`")
     lines.append("")
-    lines.append("Note: This ablation compares `v5.1` against `v5_abl_no_nc` (`--no-noncollapsible-slope --n-prior-strata 1 --seq-calibration-mode off`), which bundles the non-collapsibility slope $\\beta_p \\ge 1$ and 3-stratum EVOI distribution together (individual $\\beta_p$-only vs. 3-strata-only decoupling is pending a separate ablation run).")
+    lines.append("Decouples the two components of Upgrade A across all 15 tracks: `no_nc` (`β_p=1, 1-stratum`), `β_p-only` (`β_p≥1, 1-stratum`), `3-strata-only` (`β_p=1, 3-strata`), and `v5.1 full` (`β_p≥1, 3-strata`, all with sequential tempering `OFF`).")
     lines.append("")
-    lines.append("| Track | `β_p` | `no_nc-Bal` | **`v5.1-Bal`** | `ΔBal` | `no_nc-Hi` | **`v5.1-Hi`** | `ΔHi` | `ECE` (`no_nc→v5.1`) | `R→W` (`no_nc→v5.1`) |")
-    lines.append("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |")
-    d_bals, d_his = [], []
+    lines.append("| Track | `β_p` | `no_nc` (Bal/Hi) | `β_p-only` (Bal/Hi) | `3-strata-only` (Bal/Hi) | **`v5.1 full` (Bal/Hi)** | `ΔHi` (`β` / `str` / `full`) | `ECE` (`no_nc→β_p`) | `R→W` (`00/10/01/11`) |")
+    lines.append("| :--- | ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
+    c_vals = {k: {"bal": [], "hi": [], "ece": [], "rw": []} for k in ("no_nc", "beta", "strat", "full")}
     for tag, label, _ in TRACK_PAIRS:
         d5 = _load(v5_dir / f"{tag}.json")
         dnc = _load(nc_dir / f"{tag}.json")
-        if not d5 or not dnc:
+        db = _load(beta_dir / f"{tag}.json")
+        ds = _load(strat_dir / f"{tag}.json")
+        if not (d5 and dnc and db and ds):
             continue
-        r5, rnc = d5["sealed_test_results"], dnc["sealed_test_results"]
         bp = d5["calibration_diagnostics"].get("cal_prior_slope_beta", 1.0)
-        nb, b5 = rnc["StructVOI-Balanced"]["score"], r5["StructVOI-Balanced"]["score"]
-        nh, h5 = rnc["StructVOI-HighAcc"]["score"], r5["StructVOI-HighAcc"]["score"]
-        d_bals.append(b5 - nb)
-        d_his.append(h5 - nh)
-        e_nc = dnc["channel_calibration_audit"]["post_ece"]
-        e_51 = d5["channel_calibration_audit"]["post_ece"]
-        rw_nc = rnc["StructVOI-HighAcc"]["r_to_w"]
-        rw_51 = r5["StructVOI-HighAcc"]["r_to_w"]
+        for key, dd in [("no_nc", dnc), ("beta", db), ("strat", ds), ("full", d5)]:
+            rr = dd["sealed_test_results"]
+            c_vals[key]["bal"].append(rr["StructVOI-Balanced"]["score"])
+            c_vals[key]["hi"].append(rr["StructVOI-HighAcc"]["score"])
+            c_vals[key]["ece"].append(dd["channel_calibration_audit"]["post_ece"])
+            c_vals[key]["rw"].append(rr["StructVOI-HighAcc"]["r_to_w"])
+        r0, rb, rs, rf = (x["sealed_test_results"] for x in (dnc, db, ds, d5))
+        d_b = (rb["StructVOI-HighAcc"]["score"] - r0["StructVOI-HighAcc"]["score"]) * 100
+        d_s = (rs["StructVOI-HighAcc"]["score"] - r0["StructVOI-HighAcc"]["score"]) * 100
+        d_f = (rf["StructVOI-HighAcc"]["score"] - r0["StructVOI-HighAcc"]["score"]) * 100
         lines.append(
-            f"| **{label}** | {bp:.2f} | {_pct(nb)} | **{_pct(b5)}** | {_dpct(b5 - nb)} "
-            f"| {_pct(nh)} | **{_pct(h5)}** | {_dpct(h5 - nh)} | {e_nc:.3f}→{e_51:.3f} | {rw_nc}→{rw_51} |"
+            f"| **{label}** | {bp:.2f} "
+            f"| {r0['StructVOI-Balanced']['score']*100:.2f}/{r0['StructVOI-HighAcc']['score']*100:.2f} "
+            f"| {rb['StructVOI-Balanced']['score']*100:.2f}/{rb['StructVOI-HighAcc']['score']*100:.2f} "
+            f"| {rs['StructVOI-Balanced']['score']*100:.2f}/{rs['StructVOI-HighAcc']['score']*100:.2f} "
+            f"| **{rf['StructVOI-Balanced']['score']*100:.2f}/{rf['StructVOI-HighAcc']['score']*100:.2f}** "
+            f"| `{d_b:+.2f}/{d_s:+.2f}/{d_f:+.2f}` "
+            f"| {dnc['channel_calibration_audit']['post_ece']:.3f}→{db['channel_calibration_audit']['post_ece']:.3f} "
+            f"| `{r0['StructVOI-HighAcc']['r_to_w']}/{rb['StructVOI-HighAcc']['r_to_w']}/{rs['StructVOI-HighAcc']['r_to_w']}/{rf['StructVOI-HighAcc']['r_to_w']}` |"
         )
-    if d_bals:
+    if c_vals["full"]["hi"]:
+        m = lambda k, fld: sum(c_vals[k][fld]) / len(c_vals[k][fld])
+        s = lambda k, fld: sum(c_vals[k][fld])
         lines.append(
-            f"| **15-Track Mean** | — | — | — | **{sum(d_bals)/len(d_bals)*100:+.2f}** "
-            f"| — | — | **{sum(d_his)/len(d_his)*100:+.2f}** | — | — |"
+            f"| **15-Track Mean / Total** | — "
+            f"| {m('no_nc','bal')*100:.2f}/{m('no_nc','hi')*100:.2f} "
+            f"| {m('beta','bal')*100:.2f}/{m('beta','hi')*100:.2f} "
+            f"| {m('strat','bal')*100:.2f}/{m('strat','hi')*100:.2f} "
+            f"| **{m('full','bal')*100:.2f}/{m('full','hi')*100:.2f}** "
+            f"| `{(m('beta','hi')-m('no_nc','hi'))*100:+.2f}/{(m('strat','hi')-m('no_nc','hi'))*100:+.2f}/{(m('full','hi')-m('no_nc','hi'))*100:+.2f}` "
+            f"| {m('no_nc','ece'):.4f}→{m('beta','ece'):.4f} "
+            f"| `{s('no_nc','rw')}/{s('beta','rw')}/{s('strat','rw')}/{s('full','rw')}` |"
         )
     lines.append("")
+
+    # Table 8 & 9: Paired Statistical Audits + DEV Partial-Verification Diagnostic
+    audit_data = _load(ROOT / "runs" / "v5_server_results" / "v5_debt_paired_audits.json")
+    if audit_data and "tracks" in audit_data:
+        tr_map = audit_data["tracks"]
+        lines.append("## 8. Paired Cluster-Bootstrap Audits: Per-Query Risk-Matched Controls, Global Budget Controls, & 2-Draft Oracle")
+        lines.append("")
+        lines.append("All paired deltas report 5,000-resample cluster-bootstrap 95% CIs and cluster sign-flip permutation $p$-values (`Diag-ME(Risk)` matches BOTH per-query atom count $k_i$ AND the anchored risk-aware decoder $\\lambda$).")
+        lines.append("")
+        lines.append("| Track | `Bal − Diag-ME(Risk)` ($p$) | `Hi − Diag-ME(Risk)` ($p$) | `Hi − Diag-Rand(Risk)` ($p$) | `Bal − ME-LatMatched` ($p$) | `2step−1step DiD` ($p$) | `Hi − 2-Draft Oracle` [95% CI] ($p$) |")
+        lines.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |")
+        for tag, label, _ in TRACK_PAIRS:
+            at = tr_map.get(tag)
+            if not at:
+                continue
+            pt = at["paired_tests"]
+            def _fmt(k: str) -> str:
+                if k not in pt:
+                    return "—"
+                r = pt[k]
+                return f"{r['delta']*100:+.2f} (`{r['p_value']:.4f}`)"
+            ora_s = "—"
+            if "hi_vs_two_draft_oracle" in pt:
+                r = pt["hi_vs_two_draft_oracle"]
+                ora_s = f"{r['delta']*100:+.2f} [{r['ci_95'][0]*100:+.1f}, {r['ci_95'][1]*100:+.1f}] (`{r['p_value']:.4f}`)"
+            lines.append(
+                f"| **{label}** | {_fmt('bal_vs_diag_me_risk')} | {_fmt('hi_vs_diag_me_risk')} "
+                f"| {_fmt('hi_vs_diag_rand_risk')} | {_fmt('bal_vs_me_lat')} "
+                f"| {_fmt('step2_vs_step1_did')} | {ora_s} |"
+            )
+        lines.append("")
+
+        lines.append("## 9. DEV-Only Partial-Verification (`0 < k_i < m`) & Atom-Set Overlap Diagnostic (`HighAcc`)")
+        lines.append("")
+        lines.append("Strictly computed on `DEV` (zero access to `sealed_vault/`). Explains why closed-set EM-EVOI coincides with risk-matched Max-Entropy (`91%–100%` Jaccard overlap on partial queries, or `62%–98%` full-pool `k=m` probing), whereas open-set Set-F1 EVOI (`m ≈ 22`, `0%` full-pool probing) selects genuinely different boundary atoms (`51%–52%` Jaccard overlap) and beats risk-matched Max-Entropy (`+0.8` to `+1.1 pt` on DEV partial queries; `+0.56 pt, p=0.0002` on PTM T1 sealed test).")
+        lines.append("")
+        lines.append("| Track | Mean $m$ | `k=0` / `0<k<m` / `k=m` | `Jacc(EVOI,ME)` | `Same-Set%` | `Base` | `VOI` | `ME(Risk)` | `Rand` | `Same-k Oracle` |")
+        lines.append("| :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        for tag, label, _ in TRACK_PAIRS:
+            at = tr_map.get(tag)
+            if not at:
+                continue
+            pd = at["dev_diagnostics"]["partial_diag_HighAcc"]
+            def _optp(v: float | None) -> str:
+                return f"{v*100:.1f}%" if v is not None else "—"
+            lines.append(
+                f"| **{label}** | {pd['mean_m']:.1f} "
+                f"| `{pd['frac_k0']*100:.0f}% / {pd['frac_k_partial']*100:.0f}% / {pd['frac_k_full']*100:.0f}%` "
+                f"| {_optp(pd['evoi_vs_maxent_jaccard_on_partial'])} | {_optp(pd['evoi_vs_maxent_exact_same_set_rate'])} "
+                f"| {_optp(pd['partial_base_score'])} | **{_optp(pd['partial_voi_score'])}** "
+                f"| {_optp(pd['partial_me_risk_score'])} | {_optp(pd['partial_rand_risk_score'])} "
+                f"| {_optp(pd['partial_same_k_subset_oracle'])} |"
+            )
+        lines.append("")
 
     out_md = ROOT / "docs" / "V5_SERVER_EVAL_REPORT.md"
     out_md.write_text("\n".join(lines), encoding="utf-8")

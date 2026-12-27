@@ -1,0 +1,208 @@
+track_tag,track_label,comparison,ref_mean,new_mean,delta,ci95_low,ci95_high,p_value,w_to_r,r_to_w
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,bal_vs_diag_me_map,0.31418,0.30651,-0.00766,-0.02308,0.00763,0.603279,1,3
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,bal_vs_diag_me_risk,0.30651,0.30651,0.0,0.0,0.0,1.0,0,0
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,bal_vs_diag_rand_risk,0.30115,0.30651,0.00536,-0.00308,0.01609,0.420116,4,2
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,bal_vs_me_atom,0.27969,0.30651,0.02682,0.0,0.05747,0.144771,12,5
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,bal_vs_me_lat,0.26437,0.30651,0.04215,0.00766,0.07722,0.033593,17,6
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,hi_vs_diag_me_map,0.35632,0.36015,0.00383,0.0,0.01158,1.0,1,0
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,hi_vs_diag_me_risk,0.36015,0.36015,0.0,0.0,0.0,1.0,0,0
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,hi_vs_diag_rand_risk,0.35939,0.36015,0.00077,-0.0046,0.00692,1.0,1,1
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,hi_vs_me_atom_hib,0.34866,0.36015,0.01149,0.0,0.02682,0.258948,3,0
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,hi_vs_me_lat_hib,0.34483,0.36015,0.01533,0.0038,0.03077,0.126975,4,0
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,hi_vs_two_draft_oracle,0.34866,0.36015,0.01149,-0.03846,0.06178,0.775045,24,21
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,hi_vs_strong_cisc10,0.31034,0.36015,0.04981,-0.00383,0.10425,0.088982,32,19
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,step2_vs_step1_voi_bal,0.23755,0.30651,0.06897,0.04198,0.1,0.0002,18,0
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,step2_vs_step1_diag_me_map,0.24138,0.31418,0.0728,0.04231,0.10425,0.0002,19,0
+tqa_t2_3b_4b,TruthfulQA-MC2 3B->4B,step2_vs_step1_did,0.0728,0.06897,-0.00383,-0.01154,0.0,1.0,0,1
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,bal_vs_diag_me_map,0.32567,0.3295,0.00383,0.0,0.01154,1.0,1,0
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,bal_vs_diag_me_risk,0.3295,0.3295,0.0,0.0,0.0,1.0,0,0
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,bal_vs_diag_rand_risk,0.3295,0.3295,0.0,0.0,0.0,1.0,0,0
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,bal_vs_me_atom,0.30651,0.3295,0.02299,0.00382,0.04598,0.075385,7,1
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,bal_vs_me_lat,0.30651,0.3295,0.02299,0.0,0.0464,0.117576,8,2
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,hi_vs_diag_me_map,0.33333,0.33716,0.00383,0.0,0.01158,1.0,1,0
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,hi_vs_diag_me_risk,0.33716,0.33716,0.0,0.0,0.0,1.0,0,0
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,hi_vs_diag_rand_risk,0.33716,0.33716,0.0,0.0,0.0,1.0,0,0
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,hi_vs_me_atom_hib,0.33333,0.33716,0.00383,0.0,0.01158,1.0,1,0
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,hi_vs_me_lat_hib,0.33333,0.33716,0.00383,0.0,0.01158,1.0,1,0
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,hi_vs_two_draft_oracle,0.36782,0.33716,-0.03065,-0.08077,0.01916,0.30234,19,27
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,hi_vs_strong_cisc10,0.31034,0.33716,0.02682,-0.03019,0.08334,0.419916,32,25
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,step2_vs_step1_voi_bal,0.29119,0.3295,0.03831,0.01149,0.06844,0.014997,12,2
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,step2_vs_step1_diag_me_map,0.28736,0.32567,0.03831,0.01149,0.06844,0.014397,12,2
+tqa_t2_17b_4b,TruthfulQA-MC2 1.7B->4B,step2_vs_step1_did,0.03831,0.03831,0.0,0.0,0.0,1.0,0,0
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),bal_vs_diag_me_map,0.32567,0.3295,0.00383,0.0,0.01158,1.0,1,0
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),bal_vs_diag_me_risk,0.3295,0.3295,0.0,0.0,0.0,1.0,0,0
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),bal_vs_diag_rand_risk,0.3295,0.3295,0.0,0.0,0.0,1.0,0,0
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),bal_vs_me_atom,0.32184,0.3295,0.00766,0.0,0.01908,0.505099,2,0
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),bal_vs_me_lat,0.32184,0.3295,0.00766,0.0,0.01908,0.491502,2,0
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),hi_vs_diag_me_map,0.32567,0.3295,0.00383,0.0,0.01158,1.0,1,0
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),hi_vs_diag_me_risk,0.3295,0.3295,0.0,0.0,0.0,1.0,0,0
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),hi_vs_diag_rand_risk,0.33027,0.3295,-0.00077,-0.00231,0.0,1.0,0,1
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),hi_vs_me_atom_hib,0.32184,0.3295,0.00766,0.0,0.01916,0.509898,2,0
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),hi_vs_me_lat_hib,0.32184,0.3295,0.00766,0.0,0.01916,0.503099,2,0
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),step2_vs_step1_voi_bal,0.31418,0.3295,0.01533,0.00383,0.03077,0.121176,4,0
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),step2_vs_step1_diag_me_map,0.31418,0.32567,0.01149,-0.00385,0.03042,0.378524,4,1
+tqa_t1_4b,TruthfulQA-MC2 4B->4B (T1),step2_vs_step1_did,0.01149,0.01533,0.00383,0.0,0.01158,1.0,1,0
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,bal_vs_diag_me_map,0.29375,0.2925,-0.00125,-0.01013,0.00758,1.0,6,7
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,bal_vs_diag_me_risk,0.29375,0.2925,-0.00125,-0.00382,0.0,1.0,0,1
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,bal_vs_diag_rand_risk,0.26575,0.2925,0.02675,0.0089,0.04442,0.002799,76,59
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,bal_vs_me_atom,0.31125,0.2925,-0.01875,-0.04035,0.0025,0.108378,32,47
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,bal_vs_me_lat,0.3125,0.2925,-0.02,-0.0413,0.00123,0.080184,29,45
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,hi_vs_diag_me_map,0.3225,0.325,0.0025,-0.00504,0.01006,0.75085,6,4
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,hi_vs_diag_me_risk,0.32625,0.325,-0.00125,-0.00381,0.0,1.0,0,1
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,hi_vs_diag_rand_risk,0.28425,0.325,0.04075,0.01993,0.06321,0.0004,107,74
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,hi_vs_me_atom_hib,0.3225,0.325,0.0025,-0.00627,0.01229,0.782444,8,6
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,hi_vs_me_lat_hib,0.3225,0.325,0.0025,-0.00755,0.01259,0.821836,10,8
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,hi_vs_two_draft_oracle,0.40625,0.325,-0.08125,-0.11824,-0.0459,0.0002,69,134
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,hi_vs_strong_cisc10,0.2775,0.325,0.0475,0.0099,0.08513,0.014797,129,91
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,step2_vs_step1_voi_bal,0.285,0.2925,0.0075,-0.00635,0.02149,0.392122,19,13
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,step2_vs_step1_diag_me_map,0.285,0.29375,0.00875,-0.00496,0.02331,0.295141,19,12
+cmb_t2_3b_4b_chatml,CMB-Multi 3B->4B,step2_vs_step1_did,0.00875,0.0075,-0.00125,-0.00381,0.0,1.0,0,1
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,bal_vs_diag_me_map,0.23875,0.2375,-0.00125,-0.00618,0.00254,1.0,1,2
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,bal_vs_diag_me_risk,0.2375,0.2375,0.0,0.0,0.0,1.0,0,0
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,bal_vs_diag_rand_risk,0.208,0.2375,0.0295,0.01527,0.04461,0.0002,57,37
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,bal_vs_me_atom,0.245,0.2375,-0.0075,-0.02299,0.00862,0.416917,16,22
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,bal_vs_me_lat,0.23375,0.2375,0.00375,-0.01259,0.02078,0.761448,25,22
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,hi_vs_diag_me_map,0.28375,0.27875,-0.005,-0.01015,-0.00123,0.125975,0,4
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,hi_vs_diag_me_risk,0.27875,0.27875,0.0,0.0,0.0,1.0,0,0
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,hi_vs_diag_rand_risk,0.277,0.27875,0.00175,-0.00152,0.00519,0.382523,7,4
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,hi_vs_me_atom_hib,0.2775,0.27875,0.00125,-0.01006,0.01248,1.0,11,10
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,hi_vs_me_lat_hib,0.2775,0.27875,0.00125,-0.00999,0.01253,1.0,11,10
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,hi_vs_two_draft_oracle,0.39,0.27875,-0.11125,-0.14449,-0.07789,0.0002,45,134
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,hi_vs_strong_cisc10,0.2775,0.27875,0.00125,-0.03676,0.03931,1.0,114,113
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,step2_vs_step1_voi_bal,0.235,0.2375,0.0025,-0.00248,0.00758,0.617676,3,1
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,step2_vs_step1_diag_me_map,0.23625,0.23875,0.0025,-0.00247,0.00755,0.623475,3,1
+cmb_t2_17b_4b_chatml,CMB-Multi 1.7B->4B,step2_vs_step1_did,0.0025,0.0025,0.0,0.0,0.0,1.0,0,0
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),bal_vs_diag_me_map,0.30125,0.29625,-0.005,-0.01774,0.0076,0.571886,12,16
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),bal_vs_diag_me_risk,0.29625,0.29625,0.0,0.0,0.0,1.0,0,0
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),bal_vs_diag_rand_risk,0.29175,0.29625,0.0045,-0.01107,0.0204,0.575285,33,38
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),bal_vs_me_atom,0.2975,0.29625,-0.00125,-0.01648,0.0138,1.0,17,18
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),bal_vs_me_lat,0.29875,0.29625,-0.0025,-0.01739,0.01147,0.872026,14,16
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),hi_vs_diag_me_map,0.29875,0.29625,-0.0025,-0.01118,0.00622,0.788442,5,7
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),hi_vs_diag_me_risk,0.29625,0.29625,0.0,0.0,0.0,1.0,0,0
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),hi_vs_diag_rand_risk,0.28725,0.29625,0.009,-0.00657,0.02582,0.292342,44,49
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),hi_vs_me_atom_hib,0.29875,0.29625,-0.0025,-0.01121,0.00614,0.769046,5,7
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),hi_vs_me_lat_hib,0.29875,0.29625,-0.0025,-0.01118,0.00617,0.781844,5,7
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),step2_vs_step1_voi_bal,0.30375,0.29625,-0.0075,-0.01648,0.00127,0.178164,4,10
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),step2_vs_step1_diag_me_map,0.3075,0.30125,-0.00625,-0.01845,0.00627,0.428514,9,14
+cmb_t1_4b_chatml,CMB-Multi 4B->4B (T1),step2_vs_step1_did,-0.00625,-0.0075,-0.00125,-0.00876,0.00616,1.0,4,5
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),bal_vs_diag_me_map,0.3275,0.32625,-0.00125,-0.01001,0.00756,1.0,6,7
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),bal_vs_diag_me_risk,0.32625,0.32625,0.0,0.0,0.0,1.0,0,0
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),bal_vs_diag_rand_risk,0.2965,0.32625,0.02975,0.01248,0.04782,0.0008,62,41
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),bal_vs_me_atom,0.325,0.32625,0.00125,-0.01139,0.01375,1.0,13,12
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),bal_vs_me_lat,0.32375,0.32625,0.0025,-0.0101,0.01511,0.853429,14,12
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),hi_vs_diag_me_map,0.32,0.32,0.0,-0.00758,0.00757,1.0,5,5
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),hi_vs_diag_me_risk,0.32,0.32,0.0,0.0,0.0,1.0,0,0
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),hi_vs_diag_rand_risk,0.29675,0.32,0.02325,0.00351,0.04381,0.025995,69,54
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),hi_vs_me_atom_hib,0.32,0.32,0.0,-0.00754,0.00757,1.0,5,5
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),hi_vs_me_lat_hib,0.32,0.32,0.0,-0.00871,0.00876,1.0,6,6
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),step2_vs_step1_voi_bal,0.3225,0.32625,0.00375,-0.00889,0.01674,0.712458,14,11
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),step2_vs_step1_diag_me_map,0.3225,0.3275,0.005,-0.00882,0.01887,0.60028,17,13
+cmb_t3_rag_4b_chatml,CMB-Multi 4B+RAG (T3),step2_vs_step1_did,0.005,0.00375,-0.00125,-0.00726,0.00379,1.0,2,3
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,bal_vs_diag_me_map,0.485,0.49,0.005,-0.00261,0.01263,0.345731,7,3
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,bal_vs_diag_me_risk,0.48875,0.49,0.00125,0.0,0.00404,1.0,1,0
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,bal_vs_diag_rand_risk,0.48925,0.49,0.00075,-0.00233,0.00405,0.771046,5,6
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,bal_vs_me_atom,0.47,0.49,0.02,-0.0037,0.04304,0.122575,47,31
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,bal_vs_me_lat,0.415,0.49,0.075,0.04728,0.10327,0.0002,98,38
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,hi_vs_diag_me_map,0.57125,0.57125,0.0,-0.00511,0.00499,1.0,2,2
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,hi_vs_diag_me_risk,0.57125,0.57125,0.0,0.0,0.0,1.0,0,0
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,hi_vs_diag_rand_risk,0.57125,0.57125,0.0,-0.00265,0.00228,1.0,3,3
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,hi_vs_me_atom_hib,0.56375,0.57125,0.0075,-0.00454,0.02033,0.322136,13,7
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,hi_vs_me_lat_hib,0.5575,0.57125,0.01375,0.0,0.02981,0.107379,19,8
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,hi_vs_two_draft_oracle,0.625,0.57125,-0.05375,-0.09008,-0.01786,0.004999,62,105
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,hi_vs_strong_cisc10,0.5625,0.57125,0.00875,-0.02349,0.04167,0.65107,85,78
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,step2_vs_step1_voi_bal,0.46625,0.49,0.02375,0.01104,0.03678,0.0012,26,7
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,step2_vs_step1_diag_me_map,0.46125,0.485,0.02375,0.01147,0.03641,0.0008,26,7
+mrc_t2_3b_4b_chatml,MultiRC 3B->4B,step2_vs_step1_did,0.02375,0.02375,0.0,0.0,0.0,1.0,0,0
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,bal_vs_diag_me_map,0.5125,0.5175,0.005,-0.00244,0.01314,0.359328,7,3
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,bal_vs_diag_me_risk,0.5175,0.5175,0.0,0.0,0.0,1.0,0,0
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,bal_vs_diag_rand_risk,0.5245,0.5175,-0.007,-0.01248,-0.00154,0.014197,8,20
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,bal_vs_me_atom,0.49375,0.5175,0.02375,-0.00371,0.04912,0.108978,55,36
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,bal_vs_me_lat,0.48125,0.5175,0.03625,0.00803,0.06464,0.021596,70,41
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,hi_vs_diag_me_map,0.5725,0.5775,0.005,0.0012,0.00989,0.122775,4,0
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,hi_vs_diag_me_risk,0.5775,0.5775,0.0,0.0,0.0,1.0,0,0
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,hi_vs_diag_rand_risk,0.576,0.5775,0.0015,-0.0,0.00344,0.188962,4,1
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,hi_vs_me_atom_hib,0.575,0.5775,0.0025,-0.00358,0.00865,0.684463,4,2
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,hi_vs_me_lat_hib,0.57375,0.5775,0.00375,-0.00249,0.01037,0.453309,5,2
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,hi_vs_two_draft_oracle,0.63375,0.5775,-0.05625,-0.08666,-0.02522,0.002,54,99
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,hi_vs_strong_cisc10,0.5625,0.5775,0.015,-0.01419,0.04403,0.368526,88,76
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,step2_vs_step1_voi_bal,0.50875,0.5175,0.00875,-0.00242,0.0199,0.181964,14,7
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,step2_vs_step1_diag_me_map,0.505,0.5125,0.0075,-0.00378,0.01909,0.284943,15,9
+mrc_t2_17b_4b_chatml,MultiRC 1.7B->4B,step2_vs_step1_did,0.0075,0.00875,0.00125,0.0,0.00397,1.0,2,1
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),bal_vs_diag_me_map,0.57625,0.57625,0.0,-0.00936,0.00922,1.0,7,7
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),bal_vs_diag_me_risk,0.57625,0.57625,0.0,-0.00506,0.005,1.0,2,2
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),bal_vs_diag_rand_risk,0.574,0.57625,0.00225,-0.00331,0.00814,0.489502,13,8
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),bal_vs_me_atom,0.5875,0.57625,-0.01125,-0.02696,0.00278,0.166367,16,25
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),bal_vs_me_lat,0.57875,0.57625,-0.0025,-0.01877,0.01242,0.876425,18,20
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),hi_vs_diag_me_map,0.59125,0.595,0.00375,0.0,0.00833,0.244151,3,0
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),hi_vs_diag_me_risk,0.595,0.595,0.0,0.0,0.0,1.0,0,0
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),hi_vs_diag_rand_risk,0.5965,0.595,-0.0015,-0.00438,0.00055,0.502899,1,3
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),hi_vs_me_atom_hib,0.59375,0.595,0.00125,-0.00397,0.00667,1.0,3,2
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),hi_vs_me_lat_hib,0.59375,0.595,0.00125,-0.00396,0.00677,1.0,3,2
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),step2_vs_step1_voi_bal,0.575,0.57625,0.00125,-0.00265,0.00573,1.0,2,1
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),step2_vs_step1_diag_me_map,0.57375,0.57625,0.0025,-0.00244,0.00729,0.628274,3,1
+mrc_t1_4b_chatml,MultiRC 4B->4B (T1),step2_vs_step1_did,0.0025,0.00125,-0.00125,-0.0067,0.00386,1.0,2,3
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,bal_vs_diag_me_map,0.435,0.43125,-0.00375,-0.01384,0.0074,0.652869,8,11
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,bal_vs_diag_me_risk,0.43125,0.43125,0.0,-0.00375,0.00373,1.0,1,1
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,bal_vs_diag_rand_risk,0.4235,0.43125,0.00775,0.0005,0.01519,0.044991,17,8
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,bal_vs_me_atom,0.4125,0.43125,0.01875,0.00497,0.0335,0.016197,24,9
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,bal_vs_me_lat,0.4125,0.43125,0.01875,0.00499,0.03362,0.017596,24,9
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,hi_vs_diag_me_map,0.4375,0.43375,-0.00375,-0.01005,0.0025,0.44891,2,5
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,hi_vs_diag_me_risk,0.4325,0.43375,0.00125,0.0,0.00378,1.0,1,0
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,hi_vs_diag_rand_risk,0.42625,0.43375,0.0075,0.00149,0.0142,0.021796,15,4
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,hi_vs_me_atom_hib,0.4275,0.43375,0.00625,-0.00375,0.01625,0.338532,11,6
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,hi_vs_me_lat_hib,0.425,0.43375,0.00875,-0.00249,0.01884,0.167167,13,6
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,hi_vs_two_draft_oracle,0.56125,0.43375,-0.1275,-0.15414,-0.10123,0.0002,12,114
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,hi_vs_strong_cisc10,0.475,0.43375,-0.04125,-0.07206,-0.00996,0.013797,67,100
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,step2_vs_step1_voi_bal,0.395,0.43125,0.03625,0.02247,0.05074,0.0002,32,3
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,step2_vs_step1_diag_me_map,0.39875,0.435,0.03625,0.0202,0.0525,0.0002,36,7
+mmlu_pro_t2_3b_4b,MMLU-Pro 3B->4B,step2_vs_step1_did,0.03625,0.03625,0.0,-0.00633,0.00743,1.0,4,4
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,bal_vs_diag_me_map,0.42,0.4125,-0.0075,-0.01746,0.00249,0.204959,5,11
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,bal_vs_diag_me_risk,0.41125,0.4125,0.00125,0.0,0.00377,1.0,1,0
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,bal_vs_diag_rand_risk,0.39625,0.4125,0.01625,0.00745,0.02565,0.0004,41,19
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,bal_vs_me_atom,0.40625,0.4125,0.00625,-0.00993,0.02349,0.554489,24,19
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,bal_vs_me_lat,0.4025,0.4125,0.01,-0.00748,0.02645,0.327734,27,19
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,hi_vs_diag_me_map,0.41875,0.42,0.00125,-0.00738,0.00879,1.0,6,5
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,hi_vs_diag_me_risk,0.41875,0.42,0.00125,-0.00252,0.00621,1.0,2,1
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,hi_vs_diag_rand_risk,0.40375,0.42,0.01625,0.008,0.02494,0.0004,40,14
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,hi_vs_me_atom_hib,0.41125,0.42,0.00875,-0.0049,0.02138,0.253349,17,10
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,hi_vs_me_lat_hib,0.41,0.42,0.01,-0.00252,0.0227,0.188562,18,10
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,hi_vs_two_draft_oracle,0.535,0.42,-0.115,-0.14375,-0.08685,0.0002,22,114
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,hi_vs_strong_cisc10,0.475,0.42,-0.055,-0.08176,-0.02622,0.0004,43,87
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,step2_vs_step1_voi_bal,0.35125,0.4125,0.06125,0.0403,0.08186,0.0002,61,12
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,step2_vs_step1_diag_me_map,0.36,0.42,0.06,0.03764,0.08229,0.0002,64,16
+mmlu_pro_t2_17b_4b,MMLU-Pro 1.7B->4B,step2_vs_step1_did,0.06,0.06125,0.00125,-0.00503,0.00757,1.0,4,3
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),bal_vs_diag_me_map,0.47375,0.475,0.00125,-0.00377,0.00631,1.0,3,2
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),bal_vs_diag_me_risk,0.475,0.475,0.0,0.0,0.0,1.0,0,0
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),bal_vs_diag_rand_risk,0.4745,0.475,0.0005,-0.00226,0.0037,0.871826,3,2
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),bal_vs_me_atom,0.4725,0.475,0.0025,-0.00379,0.00991,0.726655,5,3
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),bal_vs_me_lat,0.4725,0.475,0.0025,-0.00377,0.00991,0.724455,5,3
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),hi_vs_diag_me_map,0.47375,0.475,0.00125,0.0,0.00378,1.0,1,0
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),hi_vs_diag_me_risk,0.475,0.475,0.0,0.0,0.0,1.0,0,0
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),hi_vs_diag_rand_risk,0.474,0.475,0.001,-0.002,0.00353,0.753649,4,1
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),hi_vs_me_atom_hib,0.47125,0.475,0.00375,-0.00125,0.00995,0.380724,4,1
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),hi_vs_me_lat_hib,0.47125,0.475,0.00375,-0.00126,0.00994,0.381124,4,1
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),step2_vs_step1_voi_bal,0.47625,0.475,-0.00125,-0.0062,0.00252,1.0,1,2
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),step2_vs_step1_diag_me_map,0.475,0.47375,-0.00125,-0.00631,0.00377,1.0,2,3
+mmlu_pro_t1_4b,MMLU-Pro 4B->4B (T1),step2_vs_step1_did,-0.00125,-0.00125,0.0,-0.00374,0.00375,1.0,1,1
+ptm_t1_4b_v5,PTM-Single 4B->4B (T1),bal_vs_diag_me_map,0.18724,0.1948,0.00756,0.00413,0.01112,0.0002,151,137
+ptm_t1_4b_v5,PTM-Single 4B->4B (T1),bal_vs_diag_me_risk,0.19094,0.1948,0.00385,0.00111,0.00651,0.004999,106,104
+ptm_t1_4b_v5,PTM-Single 4B->4B (T1),bal_vs_diag_rand_risk,0.1927,0.1948,0.00209,-0.00048,0.00475,0.119976,189,144
+ptm_t1_4b_v5,PTM-Single 4B->4B (T1),bal_vs_me_atom,0.18843,0.1948,0.00637,0.00197,0.01103,0.004799,192,207
+ptm_t1_4b_v5,PTM-Single 4B->4B (T1),bal_vs_me_lat,0.18741,0.1948,0.00739,0.00317,0.01169,0.0014,199,164
+ptm_t1_4b_v5,PTM-Single 4B->4B (T1),hi_vs_diag_me_map,0.18908,0.19613,0.00705,0.00357,0.01074,0.0004,177,175
+ptm_t1_4b_v5,PTM-Single 4B->4B (T1),hi_vs_diag_me_risk,0.19051,0.19613,0.00562,0.00247,0.00877,0.0004,143,147
+ptm_t1_4b_v5,PTM-Single 4B->4B (T1),hi_vs_diag_rand_risk,0.19251,0.19613,0.00362,0.00049,0.00685,0.034593,279,226
+ptm_t1_4b_v5,PTM-Single 4B->4B (T1),hi_vs_me_atom_hib,0.18802,0.19613,0.0081,0.00425,0.01211,0.0002,179,170
+ptm_t1_4b_v5,PTM-Single 4B->4B (T1),hi_vs_me_lat_hib,0.18724,0.19613,0.00888,0.00478,0.01286,0.0002,191,173
+ptm_t2_3b_4b_v5,PTM-Single 3B->4B (T2),bal_vs_diag_me_map,0.17522,0.17675,0.00153,-0.0022,0.00511,0.409718,129,177
+ptm_t2_3b_4b_v5,PTM-Single 3B->4B (T2),bal_vs_diag_me_risk,0.17641,0.17675,0.00034,-0.00277,0.00357,0.837832,101,146
+ptm_t2_3b_4b_v5,PTM-Single 3B->4B (T2),bal_vs_diag_rand_risk,0.17698,0.17675,-0.00023,-0.00336,0.00278,0.885623,220,196
+ptm_t2_3b_4b_v5,PTM-Single 3B->4B (T2),bal_vs_me_atom,0.17243,0.17675,0.00433,-0.00035,0.00916,0.074185,218,236
+ptm_t2_3b_4b_v5,PTM-Single 3B->4B (T2),bal_vs_me_lat,0.17228,0.17675,0.00447,-0.00032,0.00913,0.067786,225,229
+ptm_t2_3b_4b_v5,PTM-Single 3B->4B (T2),hi_vs_diag_me_map,0.17364,0.17725,0.0036,-0.00037,0.00777,0.085583,163,203
+ptm_t2_3b_4b_v5,PTM-Single 3B->4B (T2),hi_vs_diag_me_risk,0.17519,0.17725,0.00206,-0.00137,0.00555,0.252949,130,168
+ptm_t2_3b_4b_v5,PTM-Single 3B->4B (T2),hi_vs_diag_rand_risk,0.17656,0.17725,0.00069,-0.00248,0.00391,0.664267,268,229
+ptm_t2_3b_4b_v5,PTM-Single 3B->4B (T2),hi_vs_me_atom_hib,0.17495,0.17725,0.00229,-0.00243,0.00703,0.333133,203,226
+ptm_t2_3b_4b_v5,PTM-Single 3B->4B (T2),hi_vs_me_lat_hib,0.17413,0.17725,0.00312,-0.00174,0.00799,0.19796,215,233
+ptm_t2_3b_4b_v5,PTM-Single 3B->4B (T2),hi_vs_two_draft_oracle,0.23408,0.17725,-0.05683,-0.06404,-0.04991,0.0002,143,394
+ptm_t2_3b_4b_v5,PTM-Single 3B->4B (T2),hi_vs_strong_cisc10,0.19381,0.17725,-0.01656,-0.02624,-0.00745,0.0006,272,321
