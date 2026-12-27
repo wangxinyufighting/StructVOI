@@ -191,15 +191,17 @@ def main() -> None:
         rep = run_synthetic_suite(root / "runs" / "synthetic")
         print(json.dumps(rep, indent=2, ensure_ascii=False))
     elif args.stage == "freeze":
-        # Hash all source files and manifests before touching sealed_vault
+        # Hash all source files AND the primary evaluation harness before touching sealed_vault
         h = hashlib.sha256()
         files = sorted((root / "src").rglob("*.py"))
         for f in files:
             h.update(f.relative_to(root).as_posix().encode("utf-8"))
             h.update(f.read_bytes())
-        git_head = "unknown"
+        eval_script = root / "scripts" / "gpu5_evaluate.py"
+        eval_sha = hashlib.sha256(eval_script.read_bytes()).hexdigest() if eval_script.exists() else None
+        git_parent = "unknown"
         try:
-            git_head = subprocess.check_output(
+            git_parent = subprocess.check_output(
                 ["git", "rev-parse", "--short", "HEAD"], cwd=str(root), text=True
             ).strip()
         except Exception:
@@ -210,22 +212,33 @@ def main() -> None:
             try:
                 prev = json.loads(out.read_text(encoding="utf-8"))
                 history = list(prev.get("history", []))
-                if prev.get("protocol_freeze_sha256") and (
-                    not history or history[-1].get("protocol_freeze_sha256") != prev["protocol_freeze_sha256"]
+                prev_src = prev.get("protocol_freeze_sha256")
+                prev_ev = prev.get("eval_script_sha256")
+                if prev_src and (
+                    not history
+                    or history[-1].get("protocol_freeze_sha256") != prev_src
+                    or history[-1].get("eval_script_sha256") != prev_ev
                 ):
                     history.append({
-                        "protocol_freeze_sha256": prev["protocol_freeze_sha256"],
+                        "protocol_freeze_sha256": prev_src,
+                        "eval_script_sha256": prev_ev,
                         "src_file_count": prev.get("src_file_count"),
                         "timestamp_utc": prev.get("timestamp_utc", "legacy_unversioned"),
-                        "git_head": prev.get("git_head", "unknown"),
+                        "git_parent_commit": prev.get("git_parent_commit", prev.get("git_head", "unknown")),
                     })
             except Exception:
                 pass
         freeze_info = {
             "src_file_count": len(files),
             "protocol_freeze_sha256": h.hexdigest(),
+            "eval_script_path": "scripts/gpu5_evaluate.py",
+            "eval_script_sha256": eval_sha,
             "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-            "git_head": git_head,
+            "git_parent_commit": git_parent,
+            "provenance_note": (
+                "SHA-256 hashes cover all src/**/*.py files and scripts/gpu5_evaluate.py at freeze time. "
+                "git_parent_commit records HEAD immediately prior to committing this manifest."
+            ),
             "history": history,
         }
         out.parent.mkdir(parents=True, exist_ok=True)

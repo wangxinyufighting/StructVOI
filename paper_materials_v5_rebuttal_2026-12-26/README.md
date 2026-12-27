@@ -1,60 +1,57 @@
-# StructVOI v5 Paper Revision & Rebuttal Kit (2026-12-26)
+# StructVOI v5.1 Paper Revision & Rebuttal Kit (2026-12-26)
 
-This directory contains all verified v5 experimental results, camera-ready LaTeX tables, flat CSV datasets, lossless JSON summaries, and gzipped per-example traces from the 15 cached GPU server tracks (`sealed_vault/` blind evaluation) plus controlled synthetic stress tests, ready for direct paper revision.
+This directory contains all verified v5.1 experimental results, camera-ready LaTeX tables, flat CSV datasets, lossless JSON summaries, and gzipped per-example traces from the 15 cached GPU server tracks (`sealed_vault/` evaluation) plus controlled synthetic stress tests. Every summary number in this README is computed **programmatically** from the JSON/CSV artifacts (zero manual transcription).
 
 ## Directory Contents
 
 | File / Folder | Description |
 | :--- | :--- |
-| `V5_SERVER_EVAL_REPORT.md` | Complete 6-table human-readable v4-vs-v5 evaluation & reviewer audit report |
-| `V5_REBUTTAL_UPGRADES.md` | Technical summary of all v5 algorithmic upgrades & mathematical guarantees |
-| `latex_tables_v5.tex` | Programmatically generated LaTeX tables (`Tables V5-1` through `V5-7`) ready to paste into the manuscript/appendix |
+| `V5_SERVER_EVAL_REPORT.md` | Complete 7-table human-readable v4-vs-v5.1 evaluation, same-gate Max-Entropy controls, and `v5_abl_no_nc` ablation report |
+| `V5_REBUTTAL_UPGRADES.md` | Technical summary of all v5/v5.1 algorithmic upgrades & mathematical guarantees |
+| `latex_tables_v5.tex` | Programmatically generated LaTeX tables (`Tables V5-1` through `V5-8`) ready to paste into the manuscript/appendix |
 | `data_tables/v5_all_methods_15tracks.csv` | Every evaluated baseline & StructVOI variant across all 15 tracks (scores, CIs, Holm p-values, flips, tokens, verifier & E2E latencies) |
-| `data_tables/v5_vs_v4_and_ablations.csv` | Head-to-head v4 vs. v5, `1Step` vs. `Exact-2Step`, and `wo-RiskAwareDecode` ablations |
-| `data_tables/v5_two_draft_oracle_and_strong_paired.csv` | True input-dependent 2-draft oracle, both-drafts-wrong synthesis recovery, `Strong-SC@3/10`, `Strong-CISC@3/10`, and paired CIs vs. `Full-Strong` & `Best-Router` |
+| `data_tables/v5_vs_v4_and_ablations.csv` | Head-to-head v4 vs. v5.1, `1Step` vs. `Exact-2Step`, `Diag-ME+VOIGate`, `MaxEnt-HiB`, and `wo-RiskAwareDecode` ablations |
+| `data_tables/v5_abl_no_nc_comparison.csv` | Bundled Upgrade A ablation: `v5.1 (β_p≥1 + 3-strata)` vs. `v5_abl_no_nc (β_p=1, 1-stratum, seq off)` |
+| `data_tables/v5_two_draft_oracle_and_strong_paired.csv` | True input-dependent 2-draft oracle, beyond-both-drafts synthesis, `Strong-SC@3/10`, `Strong-CISC@3/10`, and paired CIs vs. `Full-Strong` & `Best-Router` |
 | `data_tables/v5_latency_and_same_seq_cache.csv` | Decomposed E2E latency (`Base 10-Draft + CPU Ctrl + Verifier GPU`) & same-sequence cached vs. uncached analytical KV-cache bound (`2.56×–7.39×`) |
 | `data_tables/v5_calibration_and_adaptive_steps.csv` | Held-out channel calibration (`β_p`, `Prior→Post NLL`, `Prior→Post ECE`, `E_P0[LR]` across Low/Mid/High strata) and adaptive `Step 1 / 2 / 3+` audit |
 | `data_tables/v5_decomposition_harmful_abstention.csv` | True $T$-step budget-oracle 3-way error decomposition, harmful-flip breakdown (`+Inc/-Exc/Mix`), & selective abstention curve (`100%/80%/50%`) |
 | `data_tables/ptm_real_within_task_support_sweep.csv` | Controlled within-task support-coverage sweep on real `PTM-Single T2 (3B->4B)` (`25%/50%/75%/100%` retained gold support) |
 | `data_tables/json/` | Full lossless JSON summaries (`v5_primary/`, `v5_abl_1step/`, `v5_abl_no_nc/`, `ptm_real_support_sweep.json`, `v5_synthetic_stress_benchmarks.json`) |
-| `data_tables/cases_gz/` | Gzipped per-example predictions & decomposed latencies for all 15 sealed-test tracks (addresses Reviewer Q3 directly) |
-| `data_tables/manifests/protocol_freeze.json` | Updated SHA-256 protocol freeze manifest (`72b75af7fbb694df...`, 21 source files) |
+| `data_tables/cases_gz/` | Gzipped per-example predictions & fully decomposed latencies (`e2e == base + cpu + verifier`, `max_err <= 0.001 ms`) for all 15 tracks |
+| `data_tables/manifests/protocol_freeze.json` | SHA-256 freeze manifest covering `src/**/*.py` (`99359ca33bf38f23...`, 21 files) and `scripts/gpu5_evaluate.py` (`751540d3b4d835ab...`) with UTC timestamp & history |
 
 ---
 
-## Reviewer Critique -> Paper Revision Checklist
+## Machine-Verified Audit Summary & Paper Revision Checklist
 
-Use this mapping directly when revising the paper:
+1. **Honest Attribution of Gains: Cross-Query Prefill-Amortized Allocation vs. Within-Query Atom Ordering (CRITICAL)**
+   Across all 15 tracks, decomposing StructVOI's empirical margin against Max-Entropy reveals where the real gains come from:
+   - **Within-query atom order only (`Balanced − Diag-MaxEnt-w-VOIGate`, identical Stage-1 gate & identical per-query atom count):** mean **`+0.002 pt`** (`7/1/7` W/T/L, range `-0.77` to `+0.76 pt`; controller adds `11.9 ms` CPU / `+11.6 ms` E2E). Thus, on unconstrained small-$m$ benchmarks, within-query EVOI atom ordering is empirically indistinguishable from marginal entropy once the calibrated channel and per-query budget are fixed.
+   - **Cross-query budget allocation (`Balanced − Max-Entropy-Atom`, matched dataset total atoms):** mean **`+0.68 pt`** (`11/0/4`).
+   - **Latency-aware prefill amortization (`Balanced − Max-Entropy-LatMatched`, matched total verifier latency):** mean **`+1.39 pt`** (`12/0/3`).
+   - **Dataset-level HighAcc controls (`HighAcc − MaxEnt-Atom-HighB` / `HighAcc − MaxEnt-LatMatched-HighB`):** mean **`+0.43 pt`** (`13/1/1`) / **`+0.54 pt`** (`13/1/1`), which reflects combined cross-query allocation and ordering rather than pure per-query ordering.
+   - **1-Step Eq. (9) vs. Exact 2-Step Lookahead (`13` closed-set tracks):** `StructVOI-Balanced` gains **`+1.99 pt`** (range `-0.75` to `+6.90 pt`), **while `Diag-MaxEnt-w-VOIGate` with the same extra `+1.51` atoms/query gains `+2.01 pt` (difference `-0.02 pt`)**. Therefore, the real-data `1step -> 2step` jump is a **budget-expansion operating-point effect**, not evidence of lookahead atom ordering; true lookahead value is isolated only on synthetic `Table V5-6`.
 
-1. **Risk-Adjusted Objective vs. Deployed Decoder (`Algorithm 1` & `Theorem 1`)**
-   - **Code & Math Fixed:** `decode_closed_set_risk_adjusted`, `decode_open_set_gfm_risk_adjusted`, and multi-step `a_0`-anchored `exact_em_evoi` / `exact_f1_evoi` now align the EVOI objective and deployed decoder identically for all $\lambda \ge 0$ (verified against $2^m$ brute force to $<10^{-11}$).
-   - **Paper Edit:** Update Algorithm 1's return step to output the penalty-aware Bayes action $a^*_\lambda(b_T; a_0)$ and include the `wo-RiskAwareDecode` column from `Table V5-1` (e.g., `PTM-Single T1` harmful flips drop `188 -> 162`).
-   - **Open-Set Constrained Set-F1:** Explicitly distinguish cardinality-only exact $O(K_{\max})$ action-family reduction from incompatibility-constrained Branch-and-Bound (`exact_constrained_f1_evoi`, no polynomial worst-case claim).
+2. **Verifier Channel Calibration & Logistic Non-Collapsibility Fix (`β_p ≥ 1`, Reviewer Q1)**
+   - **Fixed:** `fit_noncollapsible_prior_slope=True` (`β_p ≥ 1.0`, preserving exact echo-chamber collapse when $w_z < 10^{-3}$) + `n_prior_strata=3` eliminates the Jensen's-inequality low/high-prior `E_P0[LR]` tilt: on `MultiRC 3B→4B` and `1.7B→4B`, ECE drops from `0.040 → 0.016` (`-61%` vs. `no_nc`, `-38%` vs. prior `0.025`) and `0.049 → 0.017` (`-65%` vs. `no_nc`, `-44%` vs. prior `0.031`), with stratified `E_P0[LR]` restored to `1.06/1.03/0.93`.
+   - **Bundled `v5_abl_no_nc` Ablation (`Table V5-8`):** mean **`+0.24 pt`** on `HighAcc` and **`+0.05 pt`** on `Balanced` across 15 tracks (bundles `β_p ≥ 1` and `3-strata`; decoupling them individually remains open).
+   - **Remaining Calibration Gaps Disclosed:** `post_ece > prior_ece` still occurs on **5/15** tracks (TruthfulQA-MC2 3B->4B, CMB-Multi 3B->4B, CMB-Multi 1.7B->4B, CMB-Multi 4B->4B (T1), CMB-Multi 4B+RAG (T3)). Sequential cross-probe debiasing (`SequentialProbeCalibrator`) is `OFF` on 15/15 real tracks (rejected on `DEV` on 12/12 large tracks; skipped for `n_calib=118<200` on 3 `TruthfulQA` tracks) and is supported empirically only on the correlated synthetic stress test (`Table V5-7`, $\rho=0.65$).
 
-2. **Verifier Channel Calibration, Logistic Non-Collapsibility Fix (`β_p ≥ 1`), & Adaptive Multi-Step Calibration (Reviewer Q1)**
-   - **Code & Math Fixed:** `use_exact_prior_offset=True` removes double-offset bias; `fit_noncollapsible_prior_slope=True` (`β_p ≥ 1.0`, preserving exact echo-chamber collapse when $w_z < 10^{-3}$) eliminates the Jensen's-inequality low/high-prior `E_P0[LR]` distortion (fixing `MultiRC 1.7B` from `1.39/0.96/0.41` to `1.06/1.03/0.93` and cutting `MultiRC` ECE by `60%–65%` to `0.016–0.017`, strictly below `prior_ece`); `n_prior_strata=3` models heteroscedastic verifier SNR across prior regimes.
-   - **Real-Data Finding (`Table V5-4`):** Across 15 tracks, `post_ece <= prior_ece` holds on `10/15` tracks (all MultiRC, all MMLU-Pro, both PTM-Single, TQA 1.7B & T1), Steps 2 & 3+ stay well-calibrated (`MultiRC` Step-3+ `ECE = 0.015–0.017`, `PTM-Single` Step-3+ `ECE = 0.007–0.008`), and our zero-leakage `DEV` sequential gate confirms extra per-step tempering is unnecessary on real Qwen3-4B probes (while `Table V5-7` shows `SequentialProbeCalibrator` cuts Step-3+ NLL from `0.331` to `0.267` under correlated synthetic noise, $\rho=0.65$).
+3. **Risk-Adjusted Anchored Decoding (`Algorithm 1` & `Theorem 1`)**
+   - EVOI and the deployed decoder now match identically for all $\lambda \ge 0$ (`<1e-11` vs. $2^m$ brute force).
+   - Across 15 tracks (`HighAcc` vs. `Abl-wo-RiskAwareDecode-HighAcc`), risk-aware decoding removes **`87` harmful flips** (`756 → 669`; e.g. `PTM-Single T1`: `201 → 165` vs. `wo-RiskDec`, and `188 → 165` vs. v4) with mean score delta **`+0.06 pt`** (reducing both harmful and some beneficial flips via conservatism).
 
-3. **Transparent Attribution: Stage-1 Prefill-Amortized Gating vs. Stage-2 Atom Selection & Multi-Step Planning**
-   - **Honest Framing (`Table V5-1` & `Table V5-6`):** Explicitly expose `Diag-ME+VOIGate` (same Stage-1 gate & atom count) and `MaxEnt-HiB` right inside Table V5-1:
-     - On `HighAcc` with matched atom counts, v5.1 beats or ties `MaxEnt-HiB` on **14/15 tracks** (13 wins, 1 tie, 1 loss; mean `+0.47 pt`, including `TQA 3B +1.15`, `MMLU 1.7B +0.88`, `PTM T1 +0.81`, `MultiRC 3B +0.74`).
-     - On `Balanced`, `exact_2step` adds `+1.6` to `+6.9 pts` over Eq. (9) `1Step`; vs `Diag-ME+VOIGate`, v5.1 wins clearly on open-set `PTM-Single` (`+0.76` on T1, `+0.16` on T2) and `MultiRC` (`+0.50`) while converging on small-$m$ unconstrained `CMB`/`MMLU-Pro` (`+0.08 pt` mean across all 15 tracks). Credit the big latency-matched win over global `Max-Entropy-LatMatched` transparently to **Stage-1 Prefill-Amortized Query Gating + Non-Collapsible Calibration**, and credit **Stage-2 EVOI** where the decision boundary departs from $p=0.5$ or costs/constraints are heterogeneous (`OpenSetBelief.f_beta`, `atom_suffix_costs`, `exact_constrained_f1_evoi`).
+4. **Two-Draft Oracle, Beyond-Both-Drafts Synthesis, & Paired Comparisons vs. `Full-Strong` (Reviewer Q3)**
+   - **Replace router-ceiling claims** with the true input-dependent 2-draft oracle $\mathbb{E}[\max(U_w, U_s)]$ (`Table V5-2`).
+   - **Paired vs. `Full-Strong` across 9 cross-scale tracks:** under Bonferroni ($\alpha = 0.0056$), **`0/9` positive** survive (`CMB 3B→4B` is `+5.12 pt, p=0.0096`, nominal $p<0.01$ only) and **`1/9` negative** survive (`MMLU-Pro 1.7B→4B` `-5.62 pt, p=0.0002`). On `PTM-Single T2`, `StructVOI-HighAcc` is `17.72%` vs. `Full-Strong` `18.63%` (`p=0.0824`) and `Strong-CISC@10` `19.38%`.
+   - **TQA 3B vs. 2-Draft Oracle:** `36.02%` vs. `34.87%` is a 3/261-example margin (`+1.15 pt`, cluster-bootstrap 95% CI `[-3.83, +6.46]`, `p=0.7744`, not statistically significant); 7/9 tracks remain below the 2-draft oracle.
+   - **Known Pending Experimental Debts:** (a) the 6 strongest cross-model tracks (`4B→14B/GLM-9B/Phi-4`) from v3 have not been re-run on v5.1; (b) on `MMLU-Pro T1`, DEV selected `eta_high=0.00001` (`100.0%` trigger, `5.94` atoms, `+0.00 pt` gain).
 
-4. **Router-Ceiling Claim -> Two-Draft Oracle, Beyond-Both-Drafts Synthesis, & Paired CIs vs. `Full-Strong` (Reviewer Q3)**
-   - **Paper Edit (CRITICAL):** Remove any claim that $\max(\text{Weak}, \text{Strong})$ is a ceiling for input-dependent routers. Instead report `Table V5-2`:
-     - True input-dependent 2-draft oracle $\mathbb{E}[\max(U_{\text{weak}}, U_{\text{strong}})]$;
-     - Fraction of examples where **both** weak and strong drafts fail yet StructVOI synthesizes the exact correct set (`MultiRC 3B->4B`: **62/300 = 20.7%**, `CMB 3B->4B`: **69/475 = 14.5%**, `TruthfulQA 3B->4B`: **24/170 = 14.1%** — reaching `36.02%`, exceeding even the 2-draft oracle `34.87%`!);
-     - Paired cluster-bootstrap 95% CIs & $p$-values directly against `Full-Strong` (`CMB 3B->4B`: `+5.12 [+1.37, +9.10], p=0.0096`; `MultiRC 1.7B->4B`: `+1.75`; `TQA 3B->4B`: `+4.21`) and `Best-Router` (`CMB 3B->4B`: `+3.50, p=0.0478`), plus `Strong-SC@3/10` and `Strong-CISC@3/10` — and explicitly disclose that on single-select `MMLU-Pro` (`-4.25` / `-5.62`) and open-set `PTM-Single` (`-0.91`), `Full-Strong` remains stronger.
-   - **Iterative Evaluation Disclosure:** Disclose clearly that these 15 cached tracks were evaluated iteratively across v1–v5.1 while maintaining `calib_train`/`dev` model selection (`protocol_freeze.json` now records full UTC timestamps and version history).
+5. **Realized E2E Latency Accounting & Analytical KV-Cache Bound**
+   - Every exported per-example case in `cases_gz/` now logs `base_draft_ms`, `cpu_ctrl_ms`, `verifier_ms`, and `e2e_ms` reconciling to `<= 0.001 ms`.
+   - **Important Latency Caveats Disclosed:** (a) `Uncached Same-Seq` (`2.56×–7.39×`) is an **analytical prefill bound (`2 * pf_ms + sf_ms`)** because cached `probes.jsonl` logs do not contain measured `uncached_ms` (`probe_atoms_uncached_same_sequence` in `engine.py` awaits a fresh GPU timing run); (b) `base_draft_ms` and `Full-Strong` on `CMB/MultiRC/PTM` are track-constant batch-amortized means (`4.9–8.5 ms`) mixed with serial single-query probe latencies (`prefill_ms`, `suffix_ms`), so E2E latency comparisons across methods on those tracks require a fresh serial single-query GPU timing run.
 
-5. **Realized E2E Latency & Same-Sequence KV-Cache Ablation**
-   - **Paper Edit:** Report `Table V5-3` transparently: every exported case in `cases_gz/` now includes `base_draft_ms`, `cpu_ctrl_ms`, `verifier_ms`, and `e2e_ms` reconciling to `<= 0.001 ms`. Explicitly distinguish single-query `serial_latency_ms` (`TruthfulQA`, `MMLU-Pro`) from batch-amortized `avg_latency_ms` (`CMB`, `MultiRC`, `PTM`) and label `Uncached Same-Seq` (`2.56×–7.39×`) explicitly as the analytical prefill bound (`2*pf+sf`) pending a dedicated idle-GPU run of `probe_atoms_uncached_same_sequence`.
-
-6. **Scoping Claims ("Exact", "Zero Harm", "Zero Contamination") & Open-Set Support Sweep (Reviewer Q4)**
-   - **Paper Edit:**
-     - Scope *"exact"* to one-step/two-step Bayes EVOI under the stated conditional channel model;
-     - Replace *"zero harm"* with *"nonnegative expected Bayes utility under a calibrated channel, paired with empirical harmful-flip reduction & error-type breakdown (`Table 5`)"*;
-     - Replace *"zero contamination"* with *"zero split/retrieval leakage under cluster-level deduplication and KB auditing (pretraining exposure outside scope)"*;
-     - Replace the cross-task phase-transition claim with `Table V5-5` (controlled within-task `PTM-Single T2` support sweep fixing task, solver, verifier, Set-F1, and $T=8$), showing exact support deficit (`88.9% -> 53.8%`), budget deficit (`0.0% -> 2.2%`), and verifier noise gap (`6.8% -> 26.2%`).
-     - Narrow Table 5 *"ranks first"* to *"ranks first among the evaluated baselines"* and explicitly discuss `Full-Strong 18.63%` vs `StructVOI 17.95%` (`p=0.1848`) on `PTM-Single T2`.
-     - Cite and properly contrast Waegeman et al. (exact GFM without independence), factorized GFM, multi-label utility confidence, atomic calibration studies, and SEVRA's verify-and-repair adaptation.
+6. **Scoping & Open-Set Support Sweep (Reviewer Q4)**
+   - Narrow *"exact"* (conditional one-step/two-step Bayes EVOI under the modeled channel), *"zero harm"* (nonnegative expected Bayes utility under calibration + empirical flip breakdown), *"zero contamination"* (zero split/retrieval leakage; pretraining exposure outside scope), and disclose iterative v1–v5.1 evaluation on the cached test splits.
+   - On real `PTM-Single T2` within-task support sweep (`Table V5-5`, fixed solver/verifier/F1/$T=8$), retention `25% → 50% → 75% → 100%` yields flat realized gains (`+0.28 / +0.41 / +0.55 / +0.32` F1) because both support deficit (`53.8%`) and weak-verifier noise gap (`26.3%`) jointly cap open-set gains.

@@ -39,11 +39,11 @@ PTM-Single 3B$\to$4B (T2) & 17.41 & 17.67 & -- & \textbf{17.68} & 17.52 & 17.75 
 \begin{table*}[t]
 \centering
 \small
-\caption{True input-dependent two-draft oracle ($\max(U_{\text{weak}}, U_{\text{strong}})$), recovery when both weak and strong drafts fail, and cluster-bootstrap 95\% paired CIs against \texttt{Full-Strong}, \texttt{Strong-CISC@10}, and the strongest evaluated router.}
+\caption{True input-dependent two-draft oracle ($\max(U_{\text{weak}}, U_{\text{strong}})$), beyond-both-drafts synthesis, and cluster-bootstrap 95\% paired CIs against \texttt{Full-Strong}, \texttt{Strong-CISC@10}, and the strongest evaluated router. For closed-set EM tracks, \textit{Beyond-Drafts} reports exact recoveries out of queries where both drafts fail ($\max(U_w,U_s)=0$); for open-set \texttt{PTM-Single} ($\dagger$), it reports queries where $F_1(\text{StructVOI}) > \max(F_{1,w}, F_{1,s})$ out of all $N=800$ queries.}
 \label{tab:v5_two_draft_oracle}
 \begin{tabular}{lrrrrrrcl}
 \toprule
-Cross-Scale Track & Base & Strong & Str-CISC@10 & Best-Router & 2-Draft Ora & \textbf{v5-Hi} & Both-Wrong Fixed & $\Delta$ vs Strong [95\% CI] ($p$) \\
+Cross-Scale Track & Base & Strong & Str-CISC@10 & Best-Router & 2-Draft Ora & \textbf{v5-Hi} & Beyond-Drafts & $\Delta$ vs Strong [95\% CI] ($p$) \\
 \midrule
 TruthfulQA-MC2 3B$\to$4B & 11.88 & 31.80 & 31.03 & 31.80 & 34.87 & \textbf{36.02} & 24/170 (14.1\%) & +4.21 [-0.77, +9.51] ($p=0.1478$) \\
 TruthfulQA-MC2 1.7B$\to$4B & 15.33 & 31.80 & 31.03 & 31.80 & 36.78 & \textbf{33.72} & 19/165 (11.5\%) & +1.92 [-3.46, +7.25] ($p=0.5869$) \\
@@ -53,7 +53,7 @@ MultiRC 3B$\to$4B & 35.50 & 56.00 & 56.25 & 56.00 & 62.50 & \textbf{57.12} & 62/
 MultiRC 1.7B$\to$4B & 42.50 & 56.00 & 56.25 & 56.00 & 63.38 & \textbf{57.75} & 54/293 (18.4\%) & +1.75 [-1.29, +4.92] ($p=0.3035$) \\
 MMLU-Pro 3B$\to$4B & 35.62 & 47.62 & 47.50 & 47.62 & 56.12 & \textbf{43.38} & 12/351 (3.4\%) & -4.25 [-7.43, -1.00] ($p=0.0118$) \\
 MMLU-Pro 1.7B$\to$4B & 30.00 & 47.62 & 47.50 & 47.62 & 53.50 & \textbf{42.00} & 22/372 (5.9\%) & -5.62 [-8.33, -2.88] ($p=0.0002$) \\
-PTM-Single 3B$\to$4B (T2) & 17.41 & 18.63 & 19.38 & 18.63 & 23.41 & \textbf{17.72} & 143/800 (17.9\%) & -0.91 [-1.93, +0.12] ($p=0.0824$) \\
+PTM-Single 3B$\to$4B (T2) & 17.41 & 18.63 & 19.38 & 18.63 & 23.41 & \textbf{17.72} & $\dagger$ 143/800 (17.9\%) & -0.91 [-1.93, +0.12] ($p=0.0824$) \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -178,3 +178,36 @@ All Steps & 3961 & 0.367 & \textbf{0.322} & 0.037 $\to$ 0.028 \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+% ==========================================================================
+% Table V5-8: Upgrade A Bundled Ablation (v5.1 vs v5_abl_no_nc)
+% ==========================================================================
+\begin{table*}[t]
+\centering
+\small
+\caption{Bundled Upgrade~A ablation comparing \texttt{v5.1} ($\beta_p \ge 1$ + 3-stratum EVOI) against \texttt{v5\_abl\_no\_nc} ($\beta_p=1$, 1-stratum, seq off). Note: $\beta_p$ and 3-strata are bundled here; decoupling them individually requires a dedicated 2$\times$2 ablation.}
+\label{tab:v5_no_nc_ablation}
+\begin{tabular}{lrrrrrrrcc}
+\toprule
+Track & $\beta_p$ & no\_nc-Bal & \textbf{v5.1-Bal} & $\Delta$Bal & no\_nc-Hi & \textbf{v5.1-Hi} & $\Delta$Hi & ECE (no\_nc$\to$v5.1) & R$\to$W (no\_nc$\to$v5.1) \\
+\midrule
+TruthfulQA-MC2 3B$\to$4B & 1.00 & 30.65 & \textbf{30.65} & +0.00 & 34.48 & \textbf{36.02} & +1.53 & 0.026$\to$0.026 & 4$\to$4 \\
+TruthfulQA-MC2 1.7B$\to$4B & 1.00 & 32.18 & \textbf{32.95} & +0.77 & 33.72 & \textbf{33.72} & +0.00 & 0.030$\to$0.030 & 3$\to$3 \\
+TruthfulQA-MC2 4B$\to$4B (T1) & 1.00 & 31.80 & \textbf{32.95} & +1.15 & 32.57 & \textbf{32.95} & +0.38 & 0.035$\to$0.035 & 2$\to$2 \\
+CMB-Multi 3B$\to$4B & 1.08 & 29.50 & \textbf{29.25} & -0.25 & 32.62 & \textbf{32.50} & -0.12 & 0.038$\to$0.028 & 61$\to$54 \\
+CMB-Multi 1.7B$\to$4B & 1.11 & 24.88 & \textbf{23.75} & -1.12 & 27.62 & \textbf{27.88} & +0.25 & 0.040$\to$0.037 & 26$\to$28 \\
+CMB-Multi 4B$\to$4B (T1) & 1.05 & 30.00 & \textbf{29.62} & -0.38 & 29.88 & \textbf{29.62} & -0.25 & 0.035$\to$0.031 & 39$\to$38 \\
+CMB-Multi 4B+RAG (T3) & 1.09 & 32.12 & \textbf{32.62} & +0.50 & 31.62 & \textbf{32.00} & +0.38 & 0.040$\to$0.032 & 49$\to$43 \\
+MultiRC 3B$\to$4B & 1.50 & 47.12 & \textbf{49.00} & +1.88 & 56.38 & \textbf{57.12} & +0.75 & 0.040$\to$0.016 & 68$\to$46 \\
+MultiRC 1.7B$\to$4B & 1.40 & 51.88 & \textbf{51.75} & -0.12 & 57.12 & \textbf{57.75} & +0.62 & 0.049$\to$0.017 & 76$\to$55 \\
+MultiRC 4B$\to$4B (T1) & 1.26 & 57.88 & \textbf{57.63} & -0.25 & 58.88 & \textbf{59.50} & +0.62 & 0.043$\to$0.017 & 33$\to$29 \\
+MMLU-Pro 3B$\to$4B & 1.09 & 43.75 & \textbf{43.12} & -0.62 & 43.88 & \textbf{43.38} & -0.50 & 0.007$\to$0.008 & 15$\to$17 \\
+MMLU-Pro 1.7B$\to$4B & 1.09 & 42.12 & \textbf{41.25} & -0.88 & 42.50 & \textbf{42.00} & -0.50 & 0.009$\to$0.009 & 39$\to$33 \\
+MMLU-Pro 4B$\to$4B (T1) & 1.11 & 47.50 & \textbf{47.50} & +0.00 & 47.12 & \textbf{47.50} & +0.38 & 0.009$\to$0.007 & 12$\to$8 \\
+PTM-Single 4B$\to$4B (T1) & 1.03 & 19.43 & \textbf{19.48} & +0.05 & 19.58 & \textbf{19.61} & +0.04 & 0.008$\to$0.007 & 189$\to$165 \\
+PTM-Single 3B$\to$4B (T2) & 1.04 & 17.64 & \textbf{17.68} & +0.04 & 17.72 & \textbf{17.72} & +0.01 & 0.007$\to$0.007 & 143$\to$144 \\
+\midrule
+\textbf{15-Track Mean} & -- & -- & -- & \textbf{+0.05} & -- & -- & \textbf{+0.24} & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{table*}

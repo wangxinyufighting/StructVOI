@@ -24,7 +24,7 @@ All metrics below are computed blindly against the physically isolated `sealed_v
 
 ## 2. True Two-Draft Oracle, Beyond-Both-Drafts Synthesis, & Paired Comparisons vs. `Full-Strong` / `Best-Router` / `Strong-CISC@K`
 
-| Cross-Scale Track | `Cal-Base` | `Full-Strong` | `Strong-CISC@3/10` | `Best-Router` | **2-Draft Oracle** | **`v5-High`** | **Both-Wrong Fixed** | `Δ vs Strong` [95% CI] ($p$) | `Δ vs Best-Router` ($p$) |
+| Cross-Scale Track | `Cal-Base` | `Full-Strong` | `Strong-CISC@3/10` | `Best-Router` | **2-Draft Oracle** | **`v5-High`** | **Beyond-Both-Drafts** | `Δ vs Strong` [95% CI] ($p$) | `Δ vs Best-Router` ($p$) |
 | :--- | ---: | ---: | :---: | :---: | ---: | ---: | :---: | :---: | :---: |
 | **TruthfulQA-MC2 3B→4B** | 11.88% | 31.80% | 31.03% / 31.03% | `AutoMix` 31.80% | **34.87%** | **36.02%** | 24/170 (14.1%) | +4.21 [-0.77, +9.51] (`p=0.1478`) | +4.21 (`p=0.1388`) |
 | **TruthfulQA-MC2 1.7B→4B** | 15.33% | 31.80% | 31.03% / 31.03% | `AutoMix` 31.80% | **36.78%** | **33.72%** | 19/165 (11.5%) | +1.92 [-3.46, +7.25] (`p=0.5869`) | +1.92 (`p=0.5819`) |
@@ -34,7 +34,9 @@ All metrics below are computed blindly against the physically isolated `sealed_v
 | **MultiRC 1.7B→4B** | 42.50% | 56.00% | 56.12% / 56.25% | `AutoMix` 56.00% | **63.38%** | **57.75%** | 54/293 (18.4%) | +1.75 [-1.29, +4.92] (`p=0.3035`) | +1.75 (`p=0.3087`) |
 | **MMLU-Pro 3B→4B** | 35.62% | 47.62% | 47.12% / 47.50% | `AutoMix` 47.62% | **56.12%** | **43.38%** | 12/351 (3.4%) | -4.25 [-7.43, -1.00] (`p=0.0118`) | -4.25 (`p=0.0094`) |
 | **MMLU-Pro 1.7B→4B** | 30.00% | 47.62% | 47.12% / 47.50% | `AutoMix` 47.62% | **53.50%** | **42.00%** | 22/372 (5.9%) | -5.62 [-8.33, -2.88] (`p=0.0002`) | -5.62 (`p=0.0002`) |
-| **PTM-Single 3B→4B (T2)** | 17.41% | 18.63% | 18.95% / 19.38% | `AutoMix-HiLat` 18.63% | **23.41%** | **17.72%** | 143/800 (17.9%) | -0.91 [-1.93, +0.12] (`p=0.0824`) | -0.91 (`p=0.0806`) |
+| **PTM-Single 3B→4B (T2)** | 17.41% | 18.63% | 18.95% / 19.38% | `AutoMix-HiLat` 18.63% | **23.41%** | **17.72%** | † 143/800 (17.9%) | -0.91 [-1.93, +0.12] (`p=0.0824`) | -0.91 (`p=0.0806`) |
+
+> **Beyond-Both-Drafts Column Note:** For closed-set EM tracks, the denominator is strictly the subset where both weak and strong drafts fail (`max(EM_weak, EM_strong) = 0`) and the numerator counts exact EM=1 recoveries. For open-set `PTM-Single` (`†`), Set-F1 is continuous so the denominator is all `N=800` queries and the numerator counts queries where `F1(StructVOI) > max(F1_weak, F1_strong)` (`method_exceeds_max_draft`).
 
 ## 3. Complete Realized Latency Accounting & Exact Same-Sequence Cached vs. Uncached KV-Cache Ablation
 
@@ -108,3 +110,26 @@ Holds task (`PTM-Single`), solver (`Qwen2.5-3B`), verifier (`Qwen3-4B`), utility
 | 50% | 800 | 8.98% | 24.64% | 24.36% | **9.39%** | 75.37% | 0.27% | 14.97% | **+0.41** |
 | 75% | 800 | 14.31% | 40.16% | 39.27% | **14.87%** | 59.84% | 0.89% | 24.41% | **+0.55** |
 | 100% | 800 | 17.41% | 46.17% | 44.00% | **17.73%** | 53.83% | 2.17% | 26.27% | **+0.32** |
+
+## 7. Upgrade A Bundled Ablation: `v5.1 (β_p≥1 + 3-Strata)` vs. `v5_abl_no_nc (β_p=1, 1-Stratum)`
+
+Note: This ablation compares `v5.1` against `v5_abl_no_nc` (`--no-noncollapsible-slope --n-prior-strata 1 --seq-calibration-mode off`), which bundles the non-collapsibility slope $\beta_p \ge 1$ and 3-stratum EVOI distribution together (individual $\beta_p$-only vs. 3-strata-only decoupling is pending a separate ablation run).
+
+| Track | `β_p` | `no_nc-Bal` | **`v5.1-Bal`** | `ΔBal` | `no_nc-Hi` | **`v5.1-Hi`** | `ΔHi` | `ECE` (`no_nc→v5.1`) | `R→W` (`no_nc→v5.1`) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |
+| **TruthfulQA-MC2 3B→4B** | 1.00 | 30.65% | **30.65%** | +0.00 | 34.48% | **36.02%** | +1.53 | 0.026→0.026 | 4→4 |
+| **TruthfulQA-MC2 1.7B→4B** | 1.00 | 32.18% | **32.95%** | +0.77 | 33.72% | **33.72%** | +0.00 | 0.030→0.030 | 3→3 |
+| **TruthfulQA-MC2 4B→4B (T1)** | 1.00 | 31.80% | **32.95%** | +1.15 | 32.57% | **32.95%** | +0.38 | 0.035→0.035 | 2→2 |
+| **CMB-Multi 3B→4B** | 1.08 | 29.50% | **29.25%** | -0.25 | 32.62% | **32.50%** | -0.12 | 0.038→0.028 | 61→54 |
+| **CMB-Multi 1.7B→4B** | 1.11 | 24.88% | **23.75%** | -1.13 | 27.62% | **27.88%** | +0.25 | 0.040→0.037 | 26→28 |
+| **CMB-Multi 4B→4B (T1)** | 1.05 | 30.00% | **29.62%** | -0.37 | 29.88% | **29.62%** | -0.25 | 0.035→0.031 | 39→38 |
+| **CMB-Multi 4B+RAG (T3)** | 1.09 | 32.12% | **32.62%** | +0.50 | 31.62% | **32.00%** | +0.38 | 0.040→0.032 | 49→43 |
+| **MultiRC 3B→4B** | 1.50 | 47.12% | **49.00%** | +1.87 | 56.38% | **57.12%** | +0.75 | 0.040→0.016 | 68→46 |
+| **MultiRC 1.7B→4B** | 1.40 | 51.88% | **51.75%** | -0.13 | 57.12% | **57.75%** | +0.62 | 0.049→0.017 | 76→55 |
+| **MultiRC 4B→4B (T1)** | 1.26 | 57.88% | **57.63%** | -0.25 | 58.88% | **59.50%** | +0.62 | 0.043→0.017 | 33→29 |
+| **MMLU-Pro 3B→4B** | 1.09 | 43.75% | **43.12%** | -0.62 | 43.88% | **43.38%** | -0.50 | 0.007→0.008 | 15→17 |
+| **MMLU-Pro 1.7B→4B** | 1.09 | 42.12% | **41.25%** | -0.88 | 42.50% | **42.00%** | -0.50 | 0.009→0.009 | 39→33 |
+| **MMLU-Pro 4B→4B (T1)** | 1.11 | 47.50% | **47.50%** | +0.00 | 47.12% | **47.50%** | +0.37 | 0.009→0.007 | 12→8 |
+| **PTM-Single 4B→4B (T1)** | 1.03 | 19.43% | **19.48%** | +0.05 | 19.58% | **19.61%** | +0.04 | 0.008→0.007 | 189→165 |
+| **PTM-Single 3B→4B (T2)** | 1.04 | 17.64% | **17.68%** | +0.04 | 17.72% | **17.72%** | +0.01 | 0.007→0.007 | 143→144 |
+| **15-Track Mean** | — | — | — | **+0.05** | — | — | **+0.24** | — | — |

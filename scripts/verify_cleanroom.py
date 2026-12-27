@@ -21,6 +21,13 @@ def verify_cleanroom(root: Path) -> None:
             f"Source drift detected! frozen={frozen['protocol_freeze_sha256']} current={current}"
         )
         print(f"[OK] Protocol freeze verified: {current[:16]}... ({len(files)} source files)")
+        if frozen.get("eval_script_sha256"):
+            eval_path = root / frozen.get("eval_script_path", "scripts/gpu5_evaluate.py")
+            eval_cur = hashlib.sha256(eval_path.read_bytes()).hexdigest()
+            assert eval_cur == frozen["eval_script_sha256"], (
+                f"Eval script drift detected! frozen={frozen['eval_script_sha256']} current={eval_cur}"
+            )
+            print(f"[OK] Eval harness freeze verified: {eval_cur[:16]}... ({eval_path.relative_to(root).as_posix()})")
 
     proc_dir = root / "data" / "processed"
     if proc_dir.exists():

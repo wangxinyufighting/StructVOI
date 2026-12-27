@@ -48,7 +48,7 @@ def _dpct(x: float | None) -> str:
 def main() -> None:
     v4_dir = ROOT / "runs" / "v4_gpu_results"
     v5_dir = ROOT / "runs" / "v5_server_results" / "v5_primary"
-    ns_dir = ROOT / "runs" / "v5_server_results" / "v5_abl_noseq"
+    nc_dir = ROOT / "runs" / "v5_server_results" / "v5_abl_no_nc"
     s1_dir = ROOT / "runs" / "v5_server_results" / "v5_abl_1step"
 
     lines: list[str] = []
@@ -90,7 +90,7 @@ def main() -> None:
     # Table 2: Two-Draft Oracle, Both-Drafts-Wrong Recovery, Paired vs Full-Strong, Best Router, & Strong-CISC@K
     lines.append("## 2. True Two-Draft Oracle, Beyond-Both-Drafts Synthesis, & Paired Comparisons vs. `Full-Strong` / `Best-Router` / `Strong-CISC@K`")
     lines.append("")
-    lines.append("| Cross-Scale Track | `Cal-Base` | `Full-Strong` | `Strong-CISC@3/10` | `Best-Router` | **2-Draft Oracle** | **`v5-High`** | **Both-Wrong Fixed** | `Δ vs Strong` [95% CI] ($p$) | `Δ vs Best-Router` ($p$) |")
+    lines.append("| Cross-Scale Track | `Cal-Base` | `Full-Strong` | `Strong-CISC@3/10` | `Best-Router` | **2-Draft Oracle** | **`v5-High`** | **Beyond-Both-Drafts** | `Δ vs Strong` [95% CI] ($p$) | `Δ vs Best-Router` ($p$) |")
     lines.append("| :--- | ---: | ---: | :---: | :---: | ---: | ---: | :---: | :---: | :---: |")
 
     for tag, label, _ in TRACK_PAIRS:
@@ -107,13 +107,19 @@ def main() -> None:
         ci = td["ci_95_vs_strong"]
         sc_str = f"{_pct(sc3)} / {_pct(sc10)}"
         br_short = br_name.replace("-LatMatched-HighB", "-HiLat")
+        if d5["benchmark"] == "ptm_single":
+            bw_str = f"† {td['method_exceeds_max_draft_count']}/{d5['n_sealed_test']} ({td['method_exceeds_max_draft_rate']*100:.1f}%)"
+        else:
+            bw_str = f"{td['both_drafts_wrong_fixed_count']}/{td['both_drafts_wrong_count']} ({td['both_drafts_wrong_recovery_rate']*100:.1f}%)"
         lines.append(
             f"| **{label}** | {_pct(td['weak_mean'])} | {_pct(td['strong_mean'])} | {sc_str} "
             f"| `{br_short}` {_pct(br_score)} | **{_pct(td['two_draft_oracle_mean'])}** | **{_pct(td['method_mean'])}** "
-            f"| {td['both_drafts_wrong_fixed_count']}/{td['both_drafts_wrong_count']} ({td['both_drafts_wrong_recovery_rate']*100:.1f}%) "
+            f"| {bw_str} "
             f"| {_dpct(td['delta_vs_strong'])} [{ci[0]*100:+.2f}, {ci[1]*100:+.2f}] (`p={td['p_vs_strong']:.4f}`) "
             f"| {_dpct(td['delta_vs_best_router'])} (`p={td['p_vs_best_router']:.4f}`) |"
         )
+    lines.append("")
+    lines.append("> **Beyond-Both-Drafts Column Note:** For closed-set EM tracks, the denominator is strictly the subset where both weak and strong drafts fail (`max(EM_weak, EM_strong) = 0`) and the numerator counts exact EM=1 recoveries. For open-set `PTM-Single` (`†`), Set-F1 is continuous so the denominator is all `N=800` queries and the numerator counts queries where `F1(StructVOI) > max(F1_weak, F1_strong)` (`method_exceeds_max_draft`).")
     lines.append("")
 
     # Table 3: Realized Latency Accounting & Same-Sequence Cached vs Uncached KV-Cache Speedup
@@ -218,6 +224,40 @@ def main() -> None:
                 f"| {row['budget_deficit']*100:.2f}% | {row['verifier_gap']*100:.2f}% | **{row['achieved_gain']*100:+.2f}** |"
             )
         lines.append("")
+
+    # Table 7: v5.1 vs v5_abl_no_nc (Bundled Non-Collapsibility beta_p>=1 + 3-Strata Ablation)
+    lines.append("## 7. Upgrade A Bundled Ablation: `v5.1 (β_p≥1 + 3-Strata)` vs. `v5_abl_no_nc (β_p=1, 1-Stratum)`")
+    lines.append("")
+    lines.append("Note: This ablation compares `v5.1` against `v5_abl_no_nc` (`--no-noncollapsible-slope --n-prior-strata 1 --seq-calibration-mode off`), which bundles the non-collapsibility slope $\\beta_p \\ge 1$ and 3-stratum EVOI distribution together (individual $\\beta_p$-only vs. 3-strata-only decoupling is pending a separate ablation run).")
+    lines.append("")
+    lines.append("| Track | `β_p` | `no_nc-Bal` | **`v5.1-Bal`** | `ΔBal` | `no_nc-Hi` | **`v5.1-Hi`** | `ΔHi` | `ECE` (`no_nc→v5.1`) | `R→W` (`no_nc→v5.1`) |")
+    lines.append("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |")
+    d_bals, d_his = [], []
+    for tag, label, _ in TRACK_PAIRS:
+        d5 = _load(v5_dir / f"{tag}.json")
+        dnc = _load(nc_dir / f"{tag}.json")
+        if not d5 or not dnc:
+            continue
+        r5, rnc = d5["sealed_test_results"], dnc["sealed_test_results"]
+        bp = d5["calibration_diagnostics"].get("cal_prior_slope_beta", 1.0)
+        nb, b5 = rnc["StructVOI-Balanced"]["score"], r5["StructVOI-Balanced"]["score"]
+        nh, h5 = rnc["StructVOI-HighAcc"]["score"], r5["StructVOI-HighAcc"]["score"]
+        d_bals.append(b5 - nb)
+        d_his.append(h5 - nh)
+        e_nc = dnc["channel_calibration_audit"]["post_ece"]
+        e_51 = d5["channel_calibration_audit"]["post_ece"]
+        rw_nc = rnc["StructVOI-HighAcc"]["r_to_w"]
+        rw_51 = r5["StructVOI-HighAcc"]["r_to_w"]
+        lines.append(
+            f"| **{label}** | {bp:.2f} | {_pct(nb)} | **{_pct(b5)}** | {_dpct(b5 - nb)} "
+            f"| {_pct(nh)} | **{_pct(h5)}** | {_dpct(h5 - nh)} | {e_nc:.3f}→{e_51:.3f} | {rw_nc}→{rw_51} |"
+        )
+    if d_bals:
+        lines.append(
+            f"| **15-Track Mean** | — | — | — | **{sum(d_bals)/len(d_bals)*100:+.2f}** "
+            f"| — | — | **{sum(d_his)/len(d_his)*100:+.2f}** | — | — |"
+        )
+    lines.append("")
 
     out_md = ROOT / "docs" / "V5_SERVER_EVAL_REPORT.md"
     out_md.write_text("\n".join(lines), encoding="utf-8")
